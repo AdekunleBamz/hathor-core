@@ -1,7 +1,11 @@
+# SPDX-FileCopyrightText: Hathor Labs
+# SPDX-License-Identifier: Apache-2.0
+
 import base64
 
 from twisted.internet.defer import inlineCallbacks
 
+from hathor.api_util import APIVersion
 from hathor.daa import TestMode
 from hathor.mining.cpu_mining_service import CpuMiningService
 from hathor.p2p.resources import MiningResource
@@ -14,9 +18,10 @@ from hathor_tests.utils import add_blocks_unlock_reward, resolve_block_bytes
 class SendTokensTest(_BaseResourceTest._ResourceTest):
     def setUp(self):
         super().setUp()
-        self.web = StubSite(SendTokensResource(self.manager, self._settings))
+        # TODO(decimals): test v2
+        self.web = StubSite(SendTokensResource(self.manager, self._settings, APIVersion.V1A))
         self.web_mining = StubSite(MiningResource(self.manager))
-        self.web_balance = StubSite(BalanceResource(self.manager))
+        self.web_balance = StubSite(BalanceResource(self.manager, APIVersion.V1A))
         self.web_history = StubSite(HistoryResource(self.manager))
 
     @inlineCallbacks
@@ -170,7 +175,7 @@ class SendTokensTest(_BaseResourceTest._ResourceTest):
 
     @inlineCallbacks
     def test_tx_weight(self):
-        self.manager.daa.TEST_MODE = TestMode.DISABLED
+        self.manager.daa_factory.TEST_MODE = TestMode.DISABLED
         add_new_blocks(self.manager, 3, advance_clock=1)
         add_blocks_unlock_reward(self.manager)
         self.reactor.advance(3)
@@ -191,7 +196,7 @@ class SendTokensTest(_BaseResourceTest._ResourceTest):
         self.assertFalse(data['success'])
 
     def test_error_request(self):
-        resource = SendTokensResource(self.manager, self._settings)
+        resource = SendTokensResource(self.manager, self._settings, APIVersion.V1A)
         request = TestDummyRequest('POST', 'wallet/send_tokens', {})
 
         self.assertIsNotNone(request._finishedDeferreds)

@@ -1,16 +1,5 @@
-# Copyright 2021 Hathor Labs
-#
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-#    http://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
+# SPDX-FileCopyrightText: Hathor Labs
+# SPDX-License-Identifier: Apache-2.0
 
 from __future__ import annotations
 
@@ -19,7 +8,7 @@ from typing import TYPE_CHECKING, Any, Optional
 from pydantic import Field
 
 from hathor._openapi.register import register_resource
-from hathor.api_util import Resource, set_cors
+from hathor.api_util import APIVersion, Resource, set_cors
 from hathor.crypto.util import decode_address
 from hathor.nanocontracts.api_arguments_parser import parse_nc_method_call
 from hathor.nanocontracts.exception import NanoContractDoesNotExist
@@ -35,6 +24,8 @@ if TYPE_CHECKING:
     from hathor.nanocontracts.storage import NCContractStorage
     from hathor.transaction import Block
 
+MAX_TIMESTAMP_BLOCKS: int = 100
+
 
 @register_resource
 class NanoContractStateResource(Resource):
@@ -43,9 +34,10 @@ class NanoContractStateResource(Resource):
     """
     isLeaf = True
 
-    def __init__(self, manager: 'HathorManager') -> None:
-        super().__init__()
+    def __init__(self, manager: 'HathorManager', api_version: APIVersion) -> None:
+        super().__init__(api_version)
         self.manager = manager
+        self.nc_storage_factory = manager.consensus_algorithm.nc_storage_factory
 
     def render_GET(self, request: 'Request') -> bytes:
         request.setHeader(b'content-type', b'application/json; charset=utf-8')
@@ -72,10 +64,10 @@ class NanoContractStateResource(Resource):
             return error_response.json_dumpb()
 
         nc_storage: NCContractStorage
-        block: Block
-        block_hash: Optional[bytes]
+        block: Block | None = None
+        block_hashes: list[bytes] | bytes | None
         try:
-            block_hash = bytes.fromhex(params.block_hash) if params.block_hash else None
+            block_hashes = bytes.fromhex(params.block_hash) if params.block_hash else None
         except ValueError:
             # This error will be raised in case the block_hash parameter is an invalid hex
             request.setResponseCode(400)
@@ -84,17 +76,8 @@ class NanoContractStateResource(Resource):
 
         if params.block_height is not None:
             # Get hash of the block with the height
-            if self.manager.tx_storage.indexes is None:
-                # No indexes enabled in the storage
-                request.setResponseCode(503)
-                error_response = ErrorResponse(
-                                    success=False,
-                                    error='No indexes enabled in the storage, so we can\'t filter by block height.'
-                                )
-                return error_response.json_dumpb()
-
-            block_hash = self.manager.tx_storage.indexes.height.get(params.block_height)
-            if block_hash is None:
+            block_hashes = self.manager.tx_storage.indexes.height.get(params.block_height)
+            if block_hashes is None:
                 # No block hash was found with this height
                 request.setResponseCode(400)
                 error_response = ErrorResponse(
@@ -103,45 +86,50 @@ class NanoContractStateResource(Resource):
                                 )
                 return error_response.json_dumpb()
         elif params.timestamp is not None:
-            if self.manager.tx_storage.indexes is None:
-                # No indexes enabled in the storage
-                request.setResponseCode(503)
-                error_response = ErrorResponse(
-                    success=False,
-                    error='No indexes enabled in the storage, so we can\'t filter by timestamp.'
-                )
-                return error_response.json_dumpb()
-
-            block_hashes, has_more = self.manager.tx_storage.indexes.sorted_blocks.get_older(
+            ts_hashes, has_more = self.manager.tx_storage.indexes.sorted_blocks.get_older(
                 timestamp=params.timestamp,
                 hash_bytes=None,
-                count=1,
+                count=MAX_TIMESTAMP_BLOCKS,
             )
-            if not block_hashes:
-                # No block hash was found before this timestamp
+            if not ts_hashes:
                 request.setResponseCode(400)
                 error_response = ErrorResponse(
                     success=False,
                     error=f'No block hash was found before timestamp {params.timestamp}.'
                 )
                 return error_response.json_dumpb()
-            assert len(block_hashes) == 1
-            block_hash = block_hashes[0]
+            assert len(ts_hashes) <= MAX_TIMESTAMP_BLOCKS
+            block_hashes = ts_hashes
 
-        if block_hash:
-            try:
-                block = self.manager.tx_storage.get_block(block_hash)
-            except AssertionError:
-                # This block hash is not from a block
-                request.setResponseCode(400)
-                error_response = ErrorResponse(success=False, error=f'Invalid block_hash {params.block_hash}.')
+        if block_hashes:
+            if isinstance(block_hashes, bytes):
+                block_hashes = [block_hashes]
+            assert isinstance(block_hashes, list)
+            for block_hash in block_hashes:
+                try:
+                    current_block = self.manager.tx_storage.get_block(block_hash)
+                except AssertionError:
+                    # This block hash is not from a block
+                    request.setResponseCode(400)
+                    error_response = ErrorResponse(success=False, error=f'Invalid block_hash {params.block_hash}.')
+                    return error_response.json_dumpb()
+                meta = current_block.get_metadata()
+                if not meta.voided_by:
+                    block = current_block
+                    assert meta.nc_block_root_id is not None, f'expected root id to be set on block {block.hash_hex}'
+                    break
+            if block is None:
+                request.setResponseCode(404)
+                error_response = ErrorResponse(success=False, error='Couldn\'t find non-voided block')
                 return error_response.json_dumpb()
         else:
             block = self.manager.tx_storage.get_best_block()
 
+        from hathor.nanocontracts.storage import get_block_storage_from_block
+        block_storage = get_block_storage_from_block(self.nc_storage_factory, block)
+
         try:
-            runner = self.manager.get_nc_runner(block)
-            nc_storage = runner.get_storage(nc_id_bytes)
+            nc_storage = block_storage.get_contract_storage(nc_id_bytes)
         except NanoContractDoesNotExist:
             # Nano contract does not exist at this block
             request.setResponseCode(404)
@@ -152,7 +140,10 @@ class NanoContractStateResource(Resource):
             return error_response.json_dumpb()
 
         blueprint_id = nc_storage.get_blueprint_id()
-        blueprint_class = self.manager.tx_storage.get_blueprint_class(blueprint_id)
+        blueprint_class, token_amount_version = (
+            self.manager.blueprint_service.get_blueprint_class_and_token_amount_version(blueprint_id)
+        )
+        runner = self.manager.get_nc_runner(block, token_amount_version=token_amount_version)
 
         value: Any
         # Get balances.
@@ -267,9 +258,9 @@ class NCStateParams(QueryParams):
     fields: list[str] = Field(alias='fields[]', default_factory=list)
     balances: list[str] = Field(alias='balances[]', default_factory=list)
     calls: list[str] = Field(alias='calls[]', default_factory=list)
-    block_hash: Optional[str]
-    block_height: Optional[int]
-    timestamp: Optional[int]
+    block_hash: Optional[str] = None
+    block_height: Optional[int] = None
+    timestamp: Optional[int] = None
 
 
 class NCValueSuccessResponse(Response):
@@ -313,7 +304,7 @@ _openapi_success_value = {
 
 
 NanoContractStateResource.openapi = {
-    '/nano_contract/state': {
+    '/v1a/nano_contract/state': {
         'x-visibility': 'public',
         'x-rate-limit': {
             'global': [
@@ -474,5 +465,169 @@ NanoContractStateResource.openapi = {
                 }
             }
         }
-    }
+    },
+    # TODO(decimals): /v2 currently mirrors /v1a. Give it its own request/response schema
+    # (decimal token amounts) once the v2 API shape is finalized.
+    '/v2/nano_contract/state': {
+        'x-visibility': 'public',
+        'x-rate-limit': {
+            'global': [
+                {
+                    'rate': '30r/s',
+                    'burst': 20,
+                    'delay': 10
+                }
+            ],
+            'per-ip': [
+                {
+                    'rate': '5r/s',
+                    'burst': 6,
+                    'delay': 3
+                }
+            ]
+        },
+        'get': {
+            'tags': ['nano_contracts'],
+            'operationId': 'nano_contracts_state',
+            'summary': 'Get state of a nano contract',
+            'description': 'Returns the state requested of a nano contract.',
+            'parameters': [
+                {
+                    'name': 'id',
+                    'in': 'query',
+                    'description': 'ID of the nano contract to get the state from',
+                    'required': True,
+                    'schema': {
+                        'type': 'string'
+                    }
+                },
+                {
+                    'name': 'balances[]',
+                    'in': 'query',
+                    'description': 'List of token ids in hex to get the contract balance. '
+                                   'If you want to get the balance for all tokens in the contract, just use __all__.',
+                    'required': False,
+                    'schema': {
+                        'type': 'array',
+                        'items': {
+                            'type': 'string'
+                        }
+                    },
+                    'examples': {
+                        'balances': {
+                            'summary': 'Example of balances',
+                            'value': ['00', '000008f2ee2059a189322ae7cb1d7e7773dcb4fdc8c4de8767f63022b3731845']
+                        },
+                    }
+                },
+                {
+                    'name': 'calls[]',
+                    'in': 'query',
+                    'description': 'List of private method calls to be executed. '
+                                   'The format must be "method_name(arg1, arg2, arg3, ...)". '
+                                   'Bytes arguments must be sent in hex, address arguments in bytes '
+                                   'must be sent as hex itself, or in base58 with the address tag, e.g. '
+                                   'a\'Wi8zvxdXHjaUVAoCJf52t3WovTZYcU9aX6\', and tuple arguments must be '
+                                   'sent as an array, e.g., (a, b, c) must be sent as [a, b, c]. '
+                                   'For SignedData field we expect a list with two elements, where the '
+                                   'first one is the data to be signed and the second is the signature in hex.',
+                    'required': False,
+                    'schema': {
+                        'type': 'array',
+                        'items': {
+                            'type': 'string'
+                        }
+                    },
+                    'examples': {
+                        'calls': {
+                            'summary': 'Example of calls',
+                            'value': ['view_method_1(arg1, arg2)', 'view_method_2()']
+                        },
+                    }
+                },
+                {
+                    'name': 'fields[]',
+                    'in': 'query',
+                    'description': 'Fields to get the data from the nano contract state',
+                    'required': False,
+                    'schema': {
+                        'type': 'array',
+                        'items': {
+                            'type': 'string'
+                        }
+                    },
+                    'examples': {
+                        'simple fields': {
+                            'summary': 'Only direct fields',
+                            'value': ['token_uid', 'total', 'final_result', 'oracle_script']
+                        },
+                        'With dict fields': {
+                            'summary': ('Simple and dict fields (dict fields where the keys are addresses). '
+                                        'For an address you must encapsulate the b58 with a\'\''),
+                            'value': [
+                                'token_uid',
+                                'total',
+                                'final_result',
+                                'oracle_script',
+                                'withdrawals.a\'Wi8zvxdXHjaUVAoCJf52t3WovTZYcU9aX6\'',
+                                'address_details.a\'Wi8zvxdXHjaUVAoCJf52t3WovTZYcU9aX6\''
+                            ]
+                        },
+                    }
+                },
+                {
+                    'name': 'block_height',
+                    'in': 'query',
+                    'description': 'Height of the block to get the nano contract state from.'
+                                   'Can\'t be used together with block_hash or timestamp parameter.',
+                    'required': False,
+                    'schema': {
+                        'type': 'int'
+                    }
+                },
+                {
+                    'name': 'block_hash',
+                    'in': 'query',
+                    'description': 'Hash of the block to get the nano contract state from.'
+                                   'Can\'t be used together with block_height or timestamp parameter.',
+                    'required': False,
+                    'schema': {
+                        'type': 'string'
+                    }
+                },
+                {
+                    'name': 'timestamp',
+                    'in': 'query',
+                    'description': 'Timestamp to get the nano contract state from.'
+                                   'Can\'t be used together with block_hash or block_height parameter.',
+                    'required': False,
+                    'schema': {
+                        'type': 'int'
+                    }
+                },
+            ],
+            'responses': {
+                '200': {
+                    'description': 'Success',
+                    'content': {
+                        'application/json': {
+                            'examples': {
+                                'success': {
+                                    'summary': 'Success to get state from nano',
+                                    'value': _openapi_success_value,
+                                },
+                                'error': {
+                                    'summary': 'Invalid nano contract ID',
+                                    'value': {
+                                        'success': False,
+                                        'message': 'Invalid nano contract ID.'
+                                    }
+                                },
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    },
 }

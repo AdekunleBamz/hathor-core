@@ -1,21 +1,11 @@
-# Copyright 2025 Hathor Labs
-#
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-#    http://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
+# SPDX-FileCopyrightText: Hathor Labs
+# SPDX-License-Identifier: Apache-2.0
 
 from unittest.mock import patch
 
 from hathor.simulator.utils import add_new_blocks, gen_new_tx
 from hathor_tests import unittest
+from hathor_tests.token_amount import UnsignedAmount
 
 
 class MempoolIterAllTraversalTestCase(unittest.TestCase):
@@ -33,7 +23,7 @@ class MempoolIterAllTraversalTestCase(unittest.TestCase):
 
         address = self.get_address(0)
         assert address is not None
-        tx = gen_new_tx(self.manager, address, value=10)
+        tx = gen_new_tx(self.manager, address, value=UnsignedAmount.from_v1(10))
         self.manager.propagate_tx(tx)
         self.run_to_completion()
 

@@ -1,7 +1,11 @@
+# SPDX-FileCopyrightText: Hathor Labs
+# SPDX-License-Identifier: Apache-2.0
+
 from typing import Any, Generator, Optional
 
 from twisted.internet.defer import inlineCallbacks
 
+from hathor.api_util import APIVersion
 from hathor.crypto.util import decode_address
 from hathor.simulator.utils import add_new_blocks
 from hathor.transaction import Transaction, TxInput
@@ -10,6 +14,7 @@ from hathor.transaction.scripts import P2PKH, parse_address_script
 from hathor.wallet.base_wallet import WalletInputInfo, WalletOutputInfo
 from hathor.wallet.resources import SendTokensResource
 from hathor_tests.resources.base_resource import StubSite, _BaseResourceTest
+from hathor_tests.token_amount import UnsignedAmount
 from hathor_tests.utils import add_blocks_unlock_reward, add_tx_with_data_script, create_fee_tokens, create_tokens
 
 
@@ -21,7 +26,7 @@ class BasePushTxTest(_BaseResourceTest._ResourceTest):
     def setUp(self):
         super().setUp()
         self.web = StubSite(PushTxResource(self.manager))
-        self.web_tokens = StubSite(SendTokensResource(self.manager, self._settings))
+        self.web_tokens = StubSite(SendTokensResource(self.manager, self._settings, APIVersion.V1A))
 
     def get_tx(
         self,
@@ -32,8 +37,8 @@ class BasePushTxTest(_BaseResourceTest._ResourceTest):
             address = self.get_address(0)
             assert address is not None
             outputs = [
-                WalletOutputInfo(address=decode_address(address), value=1, timelock=None),
-                WalletOutputInfo(address=decode_address(address), value=1, timelock=None)
+                WalletOutputInfo(address=decode_address(address), value=UnsignedAmount.from_v1(1), timelock=None),
+                WalletOutputInfo(address=decode_address(address), value=UnsignedAmount.from_v1(1), timelock=None)
             ]
         if inputs:
             tx = self.manager.wallet.prepare_transaction(Transaction, inputs, outputs)
@@ -186,6 +191,20 @@ class BasePushTxTest(_BaseResourceTest._ResourceTest):
         response_error2: Any = yield self.push_tx({'hex_tx': 'a12c'})
         data_error2 = response_error2.json_value()
         self.assertFalse(data_error2['success'])
+
+        # Valid hex but too short to hold a version byte. Asserting the message pins this to the
+        # `struct.error` branch: a resource-level `except IndexError` returning the generic
+        # 'Invalid hexadecimal data' would satisfy `success is False` but fail here.
+        for hex_tx in ['00', '']:
+            response_short: Any = yield self.push_tx({'hex_tx': hex_tx})
+            data_short = response_short.json_value()
+            self.assertFalse(data_short['success'], msg=f'hex_tx={hex_tx!r}')
+            self.assertEqual(
+                data_short['message'],
+                'This transaction is invalid. Try to decode it first to validate it.',
+                msg=f'hex_tx={hex_tx!r}',
+            )
+            self.assertFalse(data_short['can_force'], msg=f'hex_tx={hex_tx!r}')
 
     @inlineCallbacks
     def test_script_too_big(self) -> Generator:

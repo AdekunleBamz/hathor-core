@@ -1,9 +1,5 @@
-"""
-Copyright (c) Hathor Labs and its affiliates.
-
-This source code is licensed under the MIT license found in the
-LICENSE file in the root directory of this source tree.
-"""
+# SPDX-FileCopyrightText: Hathor Labs
+# SPDX-License-Identifier: Apache-2.0
 
 import re
 import struct
@@ -18,8 +14,6 @@ from hathorlib.utils import (
     get_address_b58_from_public_key_hash,
     get_address_b58_from_redeem_script_hash,
 )
-
-settings = HathorSettings()
 
 
 def re_compile(pattern: str) -> Pattern[bytes]:
@@ -475,6 +469,7 @@ def create_output_script(address: bytes, timelock: Optional[Any] = None) -> byte
 
         :rtype: bytes
     """
+    settings = HathorSettings()
     if address[0] == binary_to_int(settings.P2PKH_VERSION_BYTE):
         return P2PKH.create_output_script(address, timelock)
     elif address[0] == binary_to_int(settings.MULTISIG_VERSION_BYTE):

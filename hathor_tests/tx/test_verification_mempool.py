@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Hathor Labs
+# SPDX-License-Identifier: Apache-2.0
+
 from typing import Generator
 
 from twisted.internet.defer import inlineCallbacks
@@ -72,8 +75,10 @@ class VertexHeadersTest(unittest.TestCase):
         self.blueprint_id = b'a' * 32
         self.other_blueprint_id = b'b' * 32
         self.manager = self.create_peer('unittests')
-        self.manager.tx_storage.nc_catalog.blueprints[self.blueprint_id] = MyTestBlueprint
-        self.manager.tx_storage.nc_catalog.blueprints[self.other_blueprint_id] = MyOtherTestBlueprint
+        self.manager.blueprint_service.register_blueprints({
+            self.blueprint_id: MyTestBlueprint,
+            self.other_blueprint_id: MyOtherTestBlueprint,
+        })
         self.dag_builder = TestDAGBuilder.from_manager(self.manager)
 
     def test_vertex_too_old(self) -> None:
@@ -223,7 +228,6 @@ class VertexHeadersTest(unittest.TestCase):
         assert self.manager.vertex_handler.on_new_mempool_transaction(tx_ok)
 
         assert self.manager.tx_storage.transaction_exists(tx_ok.hash)
-        assert self.manager.tx_storage.indexes.mempool_tips is not None
         mempool_hashes = {
             tx.hash for tx in self.manager.tx_storage.indexes.mempool_tips.iter_all(self.manager.tx_storage)
         }
@@ -283,7 +287,6 @@ class VertexHeadersTest(unittest.TestCase):
 
         assert self.manager.vertex_handler.on_new_mempool_transaction(tx_ok)
 
-        assert self.manager.tx_storage.indexes.mempool_tips is not None
         mempool_hashes = {
             tx.hash for tx in self.manager.tx_storage.indexes.mempool_tips.iter_all(self.manager.tx_storage)
         }
@@ -364,7 +367,8 @@ class VertexHeadersTest(unittest.TestCase):
             blk = artifacts.get_typed_vertex(f'b{height}', Block)
             checkpoints.append(Checkpoint(height=height, hash=blk.hash))
 
-        new_settings = self._settings._replace(CHECKPOINTS=checkpoints)
+        assert self._settings is not None
+        new_settings = self._settings.model_copy(update={'CHECKPOINTS': checkpoints})
         manager2 = self.create_peer('unittests', settings=new_settings)
         assert [(cp.height, cp.hash) for cp in manager2.checkpoints] == [(cp.height, cp.hash) for cp in checkpoints]
         artifacts.propagate_with(manager2, up_to='b30')
@@ -659,3 +663,27 @@ class VertexHeadersTest(unittest.TestCase):
         tx5.timestamp = int(self.manager.reactor.seconds())
         self.dag_builder._exporter._vertex_resolver(tx5)
         self.manager.vertex_handler.on_new_mempool_transaction(tx5)
+
+    def test_unseen_fee_token_on_mempool(self) -> None:
+        artifacts = self.dag_builder.build_from_str('''
+            blockchain genesis b[1..10]
+            b10 < dummy
+
+            FBT.token_version = fee
+            FBT.fee = 1 HTR
+
+            tx.out[0] = 123 FBT
+            tx.fee = 100 DBT
+        ''')
+
+        dbt, tx = artifacts.get_typed_vertices(('DBT', 'tx'), Transaction)
+
+        assert tx.has_fees()
+        fees = tx.get_fee_header().fees
+        assert len(fees) == 1
+        fee_entry = fees[0]
+        assert tx.get_token_uid(fee_entry.token_index) == dbt.hash
+
+        artifacts.propagate_with(self.manager, up_to_before='tx')
+        tx.timestamp = int(self.manager.reactor.seconds())
+        assert self.manager.vertex_handler.on_new_mempool_transaction(tx)

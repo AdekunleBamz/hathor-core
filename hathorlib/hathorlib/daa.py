@@ -1,7 +1,5 @@
-# Copyright (c) Hathor Labs and its affiliates.
-#
-# This source code is licensed under the MIT license found in the
-# LICENSE file in the root directory of this source tree.
+# SPDX-FileCopyrightText: Hathor Labs
+# SPDX-License-Identifier: Apache-2.0
 
 from math import log
 from typing import TYPE_CHECKING
@@ -10,8 +8,6 @@ from hathorlib.conf import HathorSettings
 
 if TYPE_CHECKING:
     from hathorlib import Transaction
-
-settings = HathorSettings()
 
 
 def minimum_tx_weight(tx: 'Transaction', *, fix_parents: bool = True) -> float:
@@ -23,6 +19,7 @@ def minimum_tx_weight(tx: 'Transaction', *, fix_parents: bool = True) -> float:
                                   ----------------
                                    1 + k / amount
     """
+    settings = HathorSettings()
     tx_size = len(tx.get_struct())
 
     # When a transaction is still being create, it might not have its parents yet.
@@ -34,7 +31,8 @@ def minimum_tx_weight(tx: 'Transaction', *, fix_parents: bool = True) -> float:
     # We need to take into consideration the decimal places because it is inside the amount.
     # For instance, if one wants to transfer 20 HTRs, the amount will be 2000.
     # Max below is preventing division by 0 when handling authority methods that have no outputs
-    amount = max(1, tx.sum_outputs) / (10 ** settings.DECIMAL_PLACES)
+    decimal_places = tx.get_token_amount_version().get_decimal_places(settings)
+    amount = max(1, tx.sum_outputs) / (10 ** decimal_places)
 
     weight: float = (
         + settings.MIN_TX_WEIGHT_COEFFICIENT * log(tx_size, 2)

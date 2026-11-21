@@ -1,16 +1,5 @@
-# Copyright 2024 Hathor Labs
-#
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-#    http://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
+# SPDX-FileCopyrightText: Hathor Labs
+# SPDX-License-Identifier: Apache-2.0
 
 from enum import IntEnum, unique
 from typing import NamedTuple
@@ -19,10 +8,11 @@ from hathorlib.conf import HathorSettings
 from hathorlib.transaction import Transaction
 from hathorlib.utils import int_to_bytes, unpack, unpack_len
 
-settings = HathorSettings()
-
 # used to allow new versions of the serialization format in the future
 ON_CHAIN_BLUEPRINT_VERSION: int = 1
+
+# The Python version used for compiling OCB code
+PYTHON_CODE_COMPAT_VERSION: tuple[int, int] = (3, 11)
 
 
 @unique
@@ -96,6 +86,7 @@ class OnChainBlueprint(Transaction):
     @classmethod
     def deserialize_code(_cls, buf: bytes) -> tuple[Code, bytes]:
         """Parses the self.code field, returns the parse result and the remaining bytes."""
+        settings = HathorSettings()
         (ocb_version,), buf = unpack('!B', buf)
         if ocb_version != ON_CHAIN_BLUEPRINT_VERSION:
             raise ValueError(f'unknown on-chain blueprint version: {ocb_version}')

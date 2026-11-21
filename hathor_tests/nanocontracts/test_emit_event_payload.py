@@ -1,16 +1,5 @@
-# Copyright 2025 Hathor Labs
-#
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-#    http://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
+# SPDX-FileCopyrightText: Hathor Labs
+# SPDX-License-Identifier: Apache-2.0
 
 from hathor.manager import HathorManager
 from hathor.nanocontracts import NC_EXECUTION_FAIL_ID, Blueprint, Context, public
@@ -30,7 +19,7 @@ class EmitEventWithDictBlueprint(Blueprint):
 class EmitEventPayloadTestCase(BlueprintTestCase):
     def build_manager(self) -> HathorManager:
         # Lower reward spend requirement to avoid reward-lock interference in this focused test.
-        settings = self._settings._replace(REWARD_SPEND_MIN_BLOCKS=1)
+        settings = self._settings.model_copy(update={"REWARD_SPEND_MIN_BLOCKS": 1})
         return self.create_peer(
             'unittests',
             nc_indexes=True,

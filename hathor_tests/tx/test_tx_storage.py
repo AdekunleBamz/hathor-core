@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Hathor Labs
+# SPDX-License-Identifier: Apache-2.0
+
 import shutil
 import tempfile
 import time
@@ -13,6 +16,7 @@ from hathor.transaction.scripts import P2PKH
 from hathor.transaction.storage.exceptions import TransactionDoesNotExist
 from hathor.transaction.validation_state import ValidationState
 from hathor_tests import unittest
+from hathor_tests.token_amount import UnsignedAmount
 from hathor_tests.unittest import TestBuilder
 from hathor_tests.utils import BURN_ADDRESS, add_blocks_unlock_reward, add_new_transactions, create_tokens
 
@@ -50,7 +54,7 @@ class BaseTransactionStorageTest(unittest.TestCase):
         self.genesis_txs = [tx for tx in self.genesis if not tx.is_block]
 
         block_parents = [tx.hash for tx in chain(self.genesis_blocks, self.genesis_txs)]
-        output = TxOutput(200, P2PKH.create_output_script(BURN_ADDRESS))
+        output = TxOutput(UnsignedAmount.from_v1(200), P2PKH.create_output_script(BURN_ADDRESS))
         previous_timestamp = artifacts.settings.GENESIS_TX2_TIMESTAMP
         self.block = Block(timestamp=previous_timestamp + 1, weight=12, outputs=[output], parents=block_parents,
                            nonce=100781, storage=self.tx_storage)
@@ -130,7 +134,7 @@ class BaseTransactionStorageTest(unittest.TestCase):
         self.assertEqual(set(tx_parents_hash), {self.genesis_txs[0].hash, self.genesis_txs[1].hash})
 
     def test_vertices_count(self):
-        self.manager.daa.TEST_MODE = TestMode.TEST_ALL_WEIGHT
+        self.manager.daa_factory.TEST_MODE = TestMode.TEST_ALL_WEIGHT
 
         blocks_count = 1
         txs_count = 2
@@ -154,7 +158,7 @@ class BaseTransactionStorageTest(unittest.TestCase):
 
     def validate_save(self, obj):
         self.tx_storage.save_transaction(obj)
-        self.tx_storage.add_to_indexes(obj)
+        self.tx_storage.indexes.add_to_non_critical_indexes(obj)
 
         loaded_obj1 = self.tx_storage.get_transaction(obj.hash)
 
@@ -169,31 +173,29 @@ class BaseTransactionStorageTest(unittest.TestCase):
         idx_elem = (obj.timestamp, obj.hash)
 
         # Testing add and remove from cache
-        if self.tx_storage.indexes is not None:
-            self.assertIn(idx_elem, self.tx_storage.indexes.sorted_all)
-            if obj.is_block:
-                self.assertIn(idx_elem, self.tx_storage.indexes.sorted_blocks)
-                self.assertNotIn(idx_elem, self.tx_storage.indexes.sorted_txs)
-            else:
-                self.assertIn(idx_elem, self.tx_storage.indexes.sorted_txs)
-                self.assertNotIn(idx_elem, self.tx_storage.indexes.sorted_blocks)
-
-        self.tx_storage.del_from_indexes(obj, remove_all=True)
-
-        if self.tx_storage.indexes is not None:
-            self.assertNotIn(idx_elem, self.tx_storage.indexes.sorted_all)
+        self.assertIn(idx_elem, self.tx_storage.indexes.sorted_all)
+        if obj.is_block:
+            self.assertIn(idx_elem, self.tx_storage.indexes.sorted_blocks)
             self.assertNotIn(idx_elem, self.tx_storage.indexes.sorted_txs)
+        else:
+            self.assertIn(idx_elem, self.tx_storage.indexes.sorted_txs)
             self.assertNotIn(idx_elem, self.tx_storage.indexes.sorted_blocks)
 
-        self.tx_storage.add_to_indexes(obj)
-        if self.tx_storage.indexes is not None:
-            self.assertIn(idx_elem, self.tx_storage.indexes.sorted_all)
-            if obj.is_block:
-                self.assertIn(idx_elem, self.tx_storage.indexes.sorted_blocks)
-                self.assertNotIn(idx_elem, self.tx_storage.indexes.sorted_txs)
-            else:
-                self.assertIn(idx_elem, self.tx_storage.indexes.sorted_txs)
-                self.assertNotIn(idx_elem, self.tx_storage.indexes.sorted_blocks)
+        self.tx_storage.indexes.del_from_critical_indexes(obj)
+        self.tx_storage.indexes.del_from_non_critical_indexes(obj, remove_all=True)
+
+        self.assertNotIn(idx_elem, self.tx_storage.indexes.sorted_all)
+        self.assertNotIn(idx_elem, self.tx_storage.indexes.sorted_txs)
+        self.assertNotIn(idx_elem, self.tx_storage.indexes.sorted_blocks)
+
+        self.tx_storage.indexes.add_to_non_critical_indexes(obj)
+        self.assertIn(idx_elem, self.tx_storage.indexes.sorted_all)
+        if obj.is_block:
+            self.assertIn(idx_elem, self.tx_storage.indexes.sorted_blocks)
+            self.assertNotIn(idx_elem, self.tx_storage.indexes.sorted_txs)
+        else:
+            self.assertIn(idx_elem, self.tx_storage.indexes.sorted_txs)
+            self.assertNotIn(idx_elem, self.tx_storage.indexes.sorted_blocks)
 
     def test_save_block(self):
         self.validate_save(self.block)
@@ -516,7 +518,7 @@ class BaseTransactionStorageTest(unittest.TestCase):
         return block
 
     def test_topological_sort(self):
-        self.manager.daa.TEST_MODE = TestMode.TEST_ALL_WEIGHT
+        self.manager.daa_factory.TEST_MODE = TestMode.TEST_ALL_WEIGHT
         _total = 0
         blocks = add_new_blocks(self.manager, 1, advance_clock=1)
         _total += len(blocks)
@@ -582,7 +584,7 @@ class BaseCacheStorageTest(BaseTransactionStorageTest):
         tx_hash = tx.hash
         super()._test_remove_tx_or_block(tx)
         # XXX: make sure it was removed from the internal storage
-        self.assertFalse(self.tx_storage.store.transaction_exists(tx_hash))
+        self.assertFalse(self.tx_storage.transaction_exists(tx_hash))
 
 
 class TransactionRocksDBStorageTest(BaseTransactionStorageTest):

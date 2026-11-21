@@ -1,10 +1,12 @@
+# SPDX-FileCopyrightText: Hathor Labs
+# SPDX-License-Identifier: Apache-2.0
+
 from typing import Any, Optional
 
 from hathor.conf import HathorSettings
 from hathor.dag_builder.artifacts import DAGArtifacts
 from hathor.manager import HathorManager
 from hathor.nanocontracts import NC_EXECUTION_FAIL_ID, Blueprint, Context, NCFail, public
-from hathor.nanocontracts.catalog import NCBlueprintCatalog
 from hathor.nanocontracts.method import Method
 from hathor.nanocontracts.types import NCActionType
 from hathor.nanocontracts.utils import sign_pycoin
@@ -15,6 +17,7 @@ from hathor.types import AddressB58
 from hathor_tests.dag_builder.builder import TestDAGBuilder
 from hathor_tests.nanocontracts.blueprints.unittest import BlueprintTestCase
 from hathor_tests.simulation.base import SimulatorTestCase
+from hathor_tests.token_amount import UnsignedAmount
 
 settings = HathorSettings()
 
@@ -42,13 +45,10 @@ class BaseIndexesTestCase(BlueprintTestCase, SimulatorTestCase):
         super().setUp()
 
         self.myblueprint_id = b'x' * 32
-        self.catalog = NCBlueprintCatalog({
-            self.myblueprint_id: MyBlueprint
-        })
         self.nc_seqnum = 0
 
         self.manager.allow_mining_without_peers()
-        self.manager.tx_storage.nc_catalog = self.catalog
+        self.manager.blueprint_service.register_blueprint(self.myblueprint_id, MyBlueprint)
 
         self.wallet = self.manager.wallet
 
@@ -56,7 +56,7 @@ class BaseIndexesTestCase(BlueprintTestCase, SimulatorTestCase):
         self.miner.start()
 
         self.token_uid = b'\0'
-        trigger = StopAfterMinimumBalance(self.wallet, self.token_uid, 1)
+        trigger = StopAfterMinimumBalance(self.wallet, self.token_uid, UnsignedAmount.from_v1(1))
         self.assertTrue(self.simulator.run(7200, trigger=trigger))
         self.assertTrue(self.simulator.run(120))
 
@@ -96,7 +96,7 @@ class BaseIndexesTestCase(BlueprintTestCase, SimulatorTestCase):
     def finish_and_broadcast_tx(self, tx: BaseTransaction, confirmations: int = 1) -> None:
         tx.timestamp = int(self.manager.reactor.seconds())
         tx.parents = self.manager.get_new_tx_parents()
-        tx.weight = self.manager.daa.minimum_tx_weight(tx)
+        tx.weight = self.manager.daa_factory.minimum_tx_weight(tx)
 
         # broadcast
         self.manager.cpu_mining_service.resolve(tx)
@@ -109,7 +109,9 @@ class BaseIndexesTestCase(BlueprintTestCase, SimulatorTestCase):
         new_blocks = 0
 
         # Deposits 1 HTR
-        _inputs, deposit_amount = self.wallet.get_inputs_from_amount(1, self.manager.tx_storage)
+        _inputs, deposit_amount = self.wallet.get_inputs_from_amount(
+            UnsignedAmount.from_v1(1), self.manager.tx_storage
+        )
         tx = self.wallet.prepare_transaction(Transaction, _inputs, [])
         self.fill_nc_tx(tx, self.myblueprint_id, 'initialize', [], nc_actions=[
             NanoHeaderAction(
@@ -126,22 +128,28 @@ class BaseIndexesTestCase(BlueprintTestCase, SimulatorTestCase):
         nc_id = tx.hash
 
         token_info1 = self.manager.tx_storage.indexes.tokens.get_token_info(self._settings.HATHOR_TOKEN_UID)
-        self.assertEqual(token_info0.get_total() + 64_00 * new_blocks, token_info1.get_total())
+        self.assertEqual(
+            token_info0.get_total() + UnsignedAmount.from_v1(64_00 * new_blocks),
+            token_info1.get_total(),
+        )
 
         # Withdrawals 1 HTR
-        tx2 = Transaction(outputs=[TxOutput(1, b'', 0)])
+        tx2 = Transaction(outputs=[TxOutput(UnsignedAmount.from_v1(1), b'', 0)])
         self.fill_nc_tx(tx2, nc_id, 'nop', [], nc_actions=[
             NanoHeaderAction(
                 type=NCActionType.WITHDRAWAL,
                 token_index=0,
-                amount=1,
+                amount=UnsignedAmount.from_v1(1),
             )
         ])
         self.finish_and_broadcast_tx(tx2, confirmations=2)
         new_blocks += 2
 
         token_info1 = self.manager.tx_storage.indexes.tokens.get_token_info(self._settings.HATHOR_TOKEN_UID)
-        self.assertEqual(token_info0.get_total() + 64_00 * new_blocks, token_info1.get_total())
+        self.assertEqual(
+            token_info0.get_total() + UnsignedAmount.from_v1(64_00 * new_blocks),
+            token_info1.get_total(),
+        )
 
     def test_remove_voided_nano_tx_from_parents_1(self):
         vertices = self._run_test_remove_voided_nano_tx_from_parents('tx3 < b35')

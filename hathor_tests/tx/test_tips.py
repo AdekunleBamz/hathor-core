@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Hathor Labs
+# SPDX-License-Identifier: Apache-2.0
+
 from itertools import chain
 
 from hathor.simulator.utils import add_new_block, add_new_blocks
@@ -14,8 +17,6 @@ class TipsTestCase(unittest.TestCase):
         self.manager = self.create_peer(self.network, unlock_wallet=True)
 
     def get_tips(self):
-        assert self.manager.tx_storage.indexes is not None
-        assert self.manager.tx_storage.indexes.mempool_tips is not None
         return self.manager.tx_storage.indexes.mempool_tips.get()
 
     def test_tips_back(self):

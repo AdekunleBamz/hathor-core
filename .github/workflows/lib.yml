@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Hathor Labs
+# SPDX-License-Identifier: Apache-2.0
+
 # yamllint disable rule:line-length
 name: lib_tests
 on: # yamllint disable-line rule:truthy
@@ -8,9 +11,6 @@ on: # yamllint disable-line rule:truthy
     tags:
       - v*
   pull_request:
-    branches:
-      - master
-      - dev
 jobs:
   test:
     name: python-${{ matrix.python }} (${{ matrix.os }})
@@ -35,7 +35,7 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - name: Install Poetry
-        run: pip install 'poetry<2'
+        run: pip install 'poetry'
       - name: Install Poetry dependencies
         run: poetry install -n --no-root -E client
       - name: Run linters

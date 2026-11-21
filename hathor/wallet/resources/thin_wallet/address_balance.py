@@ -1,16 +1,5 @@
-# Copyright 2021 Hathor Labs
-#
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-#    http://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
+# SPDX-FileCopyrightText: Hathor Labs
+# SPDX-License-Identifier: Apache-2.0
 
 from collections import defaultdict
 from typing import TYPE_CHECKING, Any
@@ -18,24 +7,27 @@ from typing import TYPE_CHECKING, Any
 from twisted.web.http import Request
 
 from hathor._openapi.register import register_resource
-from hathor.api_util import Resource, get_args, get_missing_params_msg, set_cors
+from hathor.api_util import APIVersion, Resource, get_args, get_missing_params_msg, set_cors
 from hathor.conf.get_settings import get_global_settings
-from hathor.crypto.util import decode_address
+from hathor.crypto.util import decode_address_strict
+from hathor.manager import HathorManager
 from hathor.transaction.scripts import parse_address_script
 from hathor.util import json_dumpb
 from hathor.wallet.exceptions import InvalidAddress
+from hathorlib.token_amount import UnsignedAmount
+from hathorlib.utils import not_none
 
 if TYPE_CHECKING:
     from hathor.transaction import TxOutput
 
 
 class TokenData:
-    received: int = 0
-    spent: int = 0
+    received: UnsignedAmount = 0
+    spent: UnsignedAmount = 0
     name: str = ''
     symbol: str = ''
 
-    def to_dict(self):
+    def to_dict(self) -> dict[str, Any]:
         return {
             'received': self.received,
             'spent': self.spent,
@@ -52,7 +44,8 @@ class AddressBalanceResource(Resource):
     """
     isLeaf = True
 
-    def __init__(self, manager):
+    def __init__(self, manager: HathorManager, api_version: APIVersion) -> None:
+        super().__init__(api_version)
         self._settings = get_global_settings()
         self.manager = manager
 
@@ -91,8 +84,8 @@ class AddressBalanceResource(Resource):
             return get_missing_params_msg('address')
 
         try:
-            # Check if address is valid
-            decode_address(requested_address)
+            # Check if address is valid for this network
+            decode_address_strict(requested_address, settings=self._settings)
         except InvalidAddress:
             return json_dumpb({
                 'success': False,
@@ -100,6 +93,7 @@ class AddressBalanceResource(Resource):
             })
 
         tokens_data: dict[bytes, TokenData] = defaultdict(TokenData)
+        has_shielded = False
         tx_hashes = addresses_index.get_from_address(requested_address)
         for tx_hash in tx_hashes:
             tx = self.manager.tx_storage.get_transaction(tx_hash)
@@ -108,6 +102,10 @@ class AddressBalanceResource(Resource):
                 # We consider the spent/received values only if is not voided by
                 for tx_input in tx.inputs:
                     tx2 = self.manager.tx_storage.get_transaction(tx_input.tx_id)
+                    # Skip shielded outputs — hidden amounts
+                    if tx2.is_shielded_output(tx_input.index):
+                        has_shielded = True
+                        continue
                     tx2_output = tx2.outputs[tx_input.index]
                     if self.has_address(tx2_output, requested_address):
                         # We just consider the address that was requested
@@ -120,6 +118,13 @@ class AddressBalanceResource(Resource):
                         token_uid = tx.get_token_uid(tx_output.get_token_index())
                         tokens_data[token_uid].received += tx_output.value
 
+                # Track if any shielded outputs exist for the queried address
+                for shielded_out in tx.shielded_outputs:
+                    script_type_out = parse_address_script(shielded_out.script)
+                    if script_type_out and script_type_out.address == requested_address:
+                        has_shielded = True
+                        break
+
         return_tokens_data: dict[str, dict[str, Any]] = {}
         for token_uid in tokens_data.keys():
             if token_uid == self._settings.HATHOR_TOKEN_UID:
@@ -128,8 +133,8 @@ class AddressBalanceResource(Resource):
             else:
                 try:
                     token_info = tokens_index.get_token_info(token_uid)
-                    tokens_data[token_uid].name = token_info.get_name()
-                    tokens_data[token_uid].symbol = token_info.get_symbol()
+                    tokens_data[token_uid].name = not_none(token_info.get_name())
+                    tokens_data[token_uid].symbol = not_none(token_info.get_symbol())
                 except KeyError:
                     # Should never get here because this token appears in our wallet index
                     # But better than get a 500 error
@@ -137,16 +142,17 @@ class AddressBalanceResource(Resource):
                     tokens_data[token_uid].symbol = '- (unable to fetch token information)'
             return_tokens_data[token_uid.hex()] = tokens_data[token_uid].to_dict()
 
-        data = {
+        data: dict[str, Any] = {
             'success': True,
             'total_transactions': len(tx_hashes),
-            'tokens_data': return_tokens_data
+            'tokens_data': return_tokens_data,
         }
+        data['has_shielded'] = has_shielded
         return json_dumpb(data)
 
 
 AddressBalanceResource.openapi = {
-    '/thin_wallet/address_balance': {
+    '/v1a/thin_wallet/address_balance': {
         'x-visibility': 'public',
         'x-rate-limit': {
             'global': [
@@ -219,5 +225,81 @@ AddressBalanceResource.openapi = {
                 }
             }
         }
-    }
+    },
+    # TODO(decimals): /v2 currently mirrors /v1a. Give it its own request/response schema
+    # (decimal token amounts) once the v2 API shape is finalized.
+    '/v2/thin_wallet/address_balance': {
+        'x-visibility': 'public',
+        'x-rate-limit': {
+            'global': [
+                {
+                    'rate': '100r/s',
+                    'burst': 100,
+                    'delay': 50
+                }
+            ],
+            'per-ip': [
+                {
+                    'rate': '3r/s',
+                    'burst': 10,
+                    'delay': 3
+                }
+            ]
+        },
+        'get': {
+            'tags': ['wallet'],
+            'operationId': 'address_balance',
+            'summary': 'Balance of an address',
+            'parameters': [
+                {
+                    'name': 'address',
+                    'in': 'query',
+                    'description': 'Address to get balance',
+                    'required': True,
+                    'schema': {
+                        'type': 'string'
+                    }
+                },
+            ],
+            'responses': {
+                '200': {
+                    'description': 'Success',
+                    'content': {
+                        'application/json': {
+                            'examples': {
+                                'success': {
+                                    'summary': 'Success',
+                                    'value': {
+                                        'success': True,
+                                        'total_transactions': 5,
+                                        'tokens_data': {
+                                            '00': {
+                                                'name': 'Hathor',
+                                                'symbol': 'HTR',
+                                                'received': 1000,
+                                                'spent': 800,
+                                            },
+                                            '00000828d80dd4cd809c959139f7b4261df41152f4cce65a8777eb1c3a1f9702': {
+                                                'name': 'NewCoin',
+                                                'symbol': 'NCN',
+                                                'received': 100,
+                                                'spent': 20,
+                                            },
+                                        }
+                                    }
+                                },
+                                'error': {
+                                    'summary': 'Invalid address',
+                                    'value': {
+                                        'success': False,
+                                        'message': 'The address xx is invalid',
+                                    }
+                                },
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    },
 }

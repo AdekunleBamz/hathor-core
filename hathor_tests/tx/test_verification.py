@@ -1,16 +1,5 @@
-#  Copyright 2023 Hathor Labs
-#
-#  Licensed under the Apache License, Version 2.0 (the "License");
-#  you may not use this file except in compliance with the License.
-#  You may obtain a copy of the License at
-#
-#  http://www.apache.org/licenses/LICENSE-2.0
-#
-#  Unless required by applicable law or agreed to in writing, software
-#  distributed under the License is distributed on an "AS IS" BASIS,
-#  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-#  See the License for the specific language governing permissions and
-#  limitations under the License.
+# SPDX-FileCopyrightText: Hathor Labs
+# SPDX-License-Identifier: Apache-2.0
 
 from unittest.mock import Mock, patch
 
@@ -27,6 +16,7 @@ from hathor.verification.token_creation_transaction_verifier import TokenCreatio
 from hathor.verification.transaction_verifier import TransactionVerifier
 from hathor.verification.vertex_verifier import VertexVerifier
 from hathor_tests import unittest
+from hathor_tests.token_amount import UnsignedAmount
 from hathor_tests.utils import add_blocks_unlock_reward, create_tokens, get_genesis_key
 
 
@@ -47,7 +37,7 @@ class VerificationTest(unittest.TestCase):
             hash=b'some_hash',
             storage=self.manager.tx_storage,
             weight=1,
-            outputs=[TxOutput(value=6400, script=b'')],
+            outputs=[TxOutput(value=UnsignedAmount.from_v1(6400), script=b'')],
             parents=[
                 self._settings.GENESIS_BLOCK_HASH,
                 self._settings.GENESIS_TX1_HASH,
@@ -62,7 +52,7 @@ class VerificationTest(unittest.TestCase):
             hash=b'some_hash',
             storage=self.manager.tx_storage,
             weight=1,
-            outputs=[TxOutput(value=6400, script=b'')],
+            outputs=[TxOutput(value=UnsignedAmount.from_v1(6400), script=b'')],
             aux_pow=BitcoinAuxPow.dummy(),
             parents=[
                 self._settings.GENESIS_BLOCK_HASH,
@@ -137,6 +127,7 @@ class VerificationTest(unittest.TestCase):
         block = self._get_valid_block()
 
         verify_outputs_wrapped = Mock(wraps=self.verifiers.vertex.verify_outputs)
+        verify_signal_bits_wrapped = Mock(wraps=self.verifiers.vertex.verify_signal_bits)
 
         verify_pow_wrapped = Mock(wraps=self.verifiers.vertex.verify_pow)
         verify_no_inputs_wrapped = Mock(wraps=self.verifiers.block.verify_no_inputs)
@@ -147,6 +138,7 @@ class VerificationTest(unittest.TestCase):
 
         with (
             patch.object(VertexVerifier, 'verify_outputs', verify_outputs_wrapped),
+            patch.object(VertexVerifier, 'verify_signal_bits', verify_signal_bits_wrapped),
             patch.object(VertexVerifier, 'verify_pow', verify_pow_wrapped),
             patch.object(BlockVerifier, 'verify_no_inputs', verify_no_inputs_wrapped),
             patch.object(BlockVerifier, 'verify_output_token_indexes', verify_output_token_indexes_wrapped),
@@ -158,6 +150,7 @@ class VerificationTest(unittest.TestCase):
 
         # Vertex methods
         verify_outputs_wrapped.assert_called_once()
+        verify_signal_bits_wrapped.assert_called_once()
 
         # Block methods
         verify_pow_wrapped.assert_called_once()
@@ -171,6 +164,7 @@ class VerificationTest(unittest.TestCase):
         block = self._get_valid_block()
 
         verify_outputs_wrapped = Mock(wraps=self.verifiers.vertex.verify_outputs)
+        verify_signal_bits_wrapped = Mock(wraps=self.verifiers.vertex.verify_signal_bits)
         verify_headers_wrapped = Mock(wraps=self.verifiers.vertex.verify_headers)
 
         verify_pow_wrapped = Mock(wraps=self.verifiers.vertex.verify_pow)
@@ -185,6 +179,7 @@ class VerificationTest(unittest.TestCase):
 
         with (
             patch.object(VertexVerifier, 'verify_outputs', verify_outputs_wrapped),
+            patch.object(VertexVerifier, 'verify_signal_bits', verify_signal_bits_wrapped),
             patch.object(VertexVerifier, 'verify_headers', verify_headers_wrapped),
             patch.object(VertexVerifier, 'verify_pow', verify_pow_wrapped),
             patch.object(BlockVerifier, 'verify_no_inputs', verify_no_inputs_wrapped),
@@ -200,6 +195,7 @@ class VerificationTest(unittest.TestCase):
 
         # Vertex methods
         verify_outputs_wrapped.assert_called_once()
+        verify_signal_bits_wrapped.assert_called_once()
         verify_headers_wrapped.assert_called_once()
 
         # Block methods
@@ -265,6 +261,7 @@ class VerificationTest(unittest.TestCase):
         verify_version_basic_wrapped = Mock(wraps=self.verifiers.vertex.verify_version_basic)
         verify_headers_wrapped = Mock(wraps=self.verifiers.vertex.verify_headers)
         verify_outputs_wrapped = Mock(wraps=self.verifiers.vertex.verify_outputs)
+        verify_signal_bits_wrapped = Mock(wraps=self.verifiers.vertex.verify_signal_bits)
 
         verify_pow_wrapped = Mock(wraps=self.verifiers.vertex.verify_pow)
         verify_no_inputs_wrapped = Mock(wraps=self.verifiers.block.verify_no_inputs)
@@ -282,6 +279,7 @@ class VerificationTest(unittest.TestCase):
             patch.object(VertexVerifier, 'verify_version_basic', verify_version_basic_wrapped),
             patch.object(VertexVerifier, 'verify_headers', verify_headers_wrapped),
             patch.object(VertexVerifier, 'verify_outputs', verify_outputs_wrapped),
+            patch.object(VertexVerifier, 'verify_signal_bits', verify_signal_bits_wrapped),
             patch.object(VertexVerifier, 'verify_pow', verify_pow_wrapped),
             patch.object(BlockVerifier, 'verify_no_inputs', verify_no_inputs_wrapped),
             patch.object(BlockVerifier, 'verify_output_token_indexes', verify_output_token_indexes_wrapped),
@@ -300,6 +298,7 @@ class VerificationTest(unittest.TestCase):
         verify_version_basic_wrapped.assert_called_once()
         verify_headers_wrapped.assert_called_once()
         verify_outputs_wrapped.assert_called_once()
+        verify_signal_bits_wrapped.assert_called_once()
 
         # Block methods
         verify_pow_wrapped.assert_called_once()
@@ -340,6 +339,7 @@ class VerificationTest(unittest.TestCase):
         block = self._get_valid_merge_mined_block()
 
         verify_outputs_wrapped = Mock(wraps=self.verifiers.vertex.verify_outputs)
+        verify_signal_bits_wrapped = Mock(wraps=self.verifiers.vertex.verify_signal_bits)
 
         verify_pow_wrapped = Mock(wraps=self.verifiers.vertex.verify_pow)
         verify_no_inputs_wrapped = Mock(wraps=self.verifiers.block.verify_no_inputs)
@@ -350,6 +350,7 @@ class VerificationTest(unittest.TestCase):
 
         with (
             patch.object(VertexVerifier, 'verify_outputs', verify_outputs_wrapped),
+            patch.object(VertexVerifier, 'verify_signal_bits', verify_signal_bits_wrapped),
             patch.object(VertexVerifier, 'verify_pow', verify_pow_wrapped),
             patch.object(BlockVerifier, 'verify_no_inputs', verify_no_inputs_wrapped),
             patch.object(BlockVerifier, 'verify_output_token_indexes', verify_output_token_indexes_wrapped),
@@ -361,6 +362,7 @@ class VerificationTest(unittest.TestCase):
 
         # Vertex methods
         verify_outputs_wrapped.assert_called_once()
+        verify_signal_bits_wrapped.assert_called_once()
 
         # Block methods
         verify_pow_wrapped.assert_called_once()
@@ -374,6 +376,7 @@ class VerificationTest(unittest.TestCase):
         block = self._get_valid_merge_mined_block()
 
         verify_outputs_wrapped = Mock(wraps=self.verifiers.vertex.verify_outputs)
+        verify_signal_bits_wrapped = Mock(wraps=self.verifiers.vertex.verify_signal_bits)
         verify_headers_wrapped = Mock(wraps=self.verifiers.vertex.verify_headers)
 
         verify_pow_wrapped = Mock(wraps=self.verifiers.vertex.verify_pow)
@@ -390,6 +393,7 @@ class VerificationTest(unittest.TestCase):
 
         with (
             patch.object(VertexVerifier, 'verify_outputs', verify_outputs_wrapped),
+            patch.object(VertexVerifier, 'verify_signal_bits', verify_signal_bits_wrapped),
             patch.object(VertexVerifier, 'verify_headers', verify_headers_wrapped),
             patch.object(VertexVerifier, 'verify_pow', verify_pow_wrapped),
             patch.object(BlockVerifier, 'verify_no_inputs', verify_no_inputs_wrapped),
@@ -406,6 +410,7 @@ class VerificationTest(unittest.TestCase):
 
         # Vertex methods
         verify_outputs_wrapped.assert_called_once()
+        verify_signal_bits_wrapped.assert_called_once()
         verify_headers_wrapped.assert_called_once()
 
         # Block methods
@@ -474,6 +479,7 @@ class VerificationTest(unittest.TestCase):
         verify_version_basic_wrapped = Mock(wraps=self.verifiers.vertex.verify_version_basic)
         verify_headers_wrapped = Mock(wraps=self.verifiers.vertex.verify_headers)
         verify_outputs_wrapped = Mock(wraps=self.verifiers.vertex.verify_outputs)
+        verify_signal_bits_wrapped = Mock(wraps=self.verifiers.vertex.verify_signal_bits)
 
         verify_pow_wrapped = Mock(wraps=self.verifiers.vertex.verify_pow)
         verify_no_inputs_wrapped = Mock(wraps=self.verifiers.block.verify_no_inputs)
@@ -493,6 +499,7 @@ class VerificationTest(unittest.TestCase):
             patch.object(VertexVerifier, 'verify_version_basic', verify_version_basic_wrapped),
             patch.object(VertexVerifier, 'verify_headers', verify_headers_wrapped),
             patch.object(VertexVerifier, 'verify_outputs', verify_outputs_wrapped),
+            patch.object(VertexVerifier, 'verify_signal_bits', verify_signal_bits_wrapped),
             patch.object(VertexVerifier, 'verify_pow', verify_pow_wrapped),
             patch.object(BlockVerifier, 'verify_no_inputs', verify_no_inputs_wrapped),
             patch.object(BlockVerifier, 'verify_output_token_indexes', verify_output_token_indexes_wrapped),
@@ -512,6 +519,7 @@ class VerificationTest(unittest.TestCase):
         verify_version_basic_wrapped.assert_called_once()
         verify_headers_wrapped.assert_called_once()
         verify_outputs_wrapped.assert_called_once()
+        verify_signal_bits_wrapped.assert_called_once()
 
         # Block methods
         verify_pow_wrapped.assert_called_once()
@@ -534,6 +542,7 @@ class VerificationTest(unittest.TestCase):
 
         verify_version_basic_wrapped = Mock(wraps=self.verifiers.vertex.verify_version_basic)
         verify_outputs_wrapped = Mock(wraps=self.verifiers.vertex.verify_outputs)
+        verify_signal_bits_wrapped = Mock(wraps=self.verifiers.vertex.verify_signal_bits)
 
         verify_parents_basic_wrapped = Mock(wraps=self.verifiers.tx.verify_parents_basic)
         verify_weight_wrapped = Mock(wraps=self.verifiers.tx.verify_weight)
@@ -546,6 +555,7 @@ class VerificationTest(unittest.TestCase):
         with (
             patch.object(VertexVerifier, 'verify_version_basic', verify_version_basic_wrapped),
             patch.object(VertexVerifier, 'verify_outputs', verify_outputs_wrapped),
+            patch.object(VertexVerifier, 'verify_signal_bits', verify_signal_bits_wrapped),
             patch.object(TransactionVerifier, 'verify_parents_basic', verify_parents_basic_wrapped),
             patch.object(TransactionVerifier, 'verify_weight', verify_weight_wrapped),
             patch.object(VertexVerifier, 'verify_pow', verify_pow_wrapped),
@@ -559,6 +569,7 @@ class VerificationTest(unittest.TestCase):
         # Vertex methods
         verify_version_basic_wrapped.assert_called_once()
         verify_outputs_wrapped.assert_called_once()
+        verify_signal_bits_wrapped.assert_called_once()
 
         # Transaction methods
         verify_parents_basic_wrapped.assert_called_once()
@@ -573,6 +584,7 @@ class VerificationTest(unittest.TestCase):
         tx = self._get_valid_tx()
 
         verify_outputs_wrapped = Mock(wraps=self.verifiers.vertex.verify_outputs)
+        verify_signal_bits_wrapped = Mock(wraps=self.verifiers.vertex.verify_signal_bits)
 
         verify_pow_wrapped = Mock(wraps=self.verifiers.vertex.verify_pow)
         verify_number_of_inputs_wrapped = Mock(wraps=self.verifiers.tx.verify_number_of_inputs)
@@ -582,6 +594,7 @@ class VerificationTest(unittest.TestCase):
 
         with (
             patch.object(VertexVerifier, 'verify_outputs', verify_outputs_wrapped),
+            patch.object(VertexVerifier, 'verify_signal_bits', verify_signal_bits_wrapped),
             patch.object(VertexVerifier, 'verify_pow', verify_pow_wrapped),
             patch.object(TransactionVerifier, 'verify_number_of_inputs', verify_number_of_inputs_wrapped),
             patch.object(TransactionVerifier, 'verify_output_token_indexes', verify_output_token_indexes_wrapped),
@@ -592,6 +605,7 @@ class VerificationTest(unittest.TestCase):
 
         # Vertex methods
         verify_outputs_wrapped.assert_called_once()
+        verify_signal_bits_wrapped.assert_called_once()
 
         # Transaction methods
         verify_pow_wrapped.assert_called_once()
@@ -605,6 +619,7 @@ class VerificationTest(unittest.TestCase):
         tx = self._get_valid_tx()
 
         verify_outputs_wrapped = Mock(wraps=self.verifiers.vertex.verify_outputs)
+        verify_signal_bits_wrapped = Mock(wraps=self.verifiers.vertex.verify_signal_bits)
         verify_headers_wrapped = Mock(wraps=self.verifiers.vertex.verify_headers)
 
         verify_pow_wrapped = Mock(wraps=self.verifiers.vertex.verify_pow)
@@ -616,12 +631,13 @@ class VerificationTest(unittest.TestCase):
         verify_inputs_wrapped = Mock(wraps=self.verifiers.tx.verify_inputs)
         verify_script_wrapped = Mock(wraps=self.verifiers.tx.verify_script)
         verify_parents_wrapped = Mock(wraps=self.verifiers.vertex.verify_parents)
-        verify_sum_wrapped = Mock(wraps=self.verifiers.tx.verify_sum)
+        verify_transparent_balance_wrapped = Mock(wraps=self.verifiers.tx.verify_transparent_balance)
         verify_reward_locked_wrapped = Mock(wraps=self.verifiers.tx.verify_reward_locked)
         verify_tx_version_wrapped = Mock(wraps=self.verifiers.tx.verify_version)
 
         with (
             patch.object(VertexVerifier, 'verify_outputs', verify_outputs_wrapped),
+            patch.object(VertexVerifier, 'verify_signal_bits', verify_signal_bits_wrapped),
             patch.object(VertexVerifier, 'verify_headers', verify_headers_wrapped),
             patch.object(VertexVerifier, 'verify_pow', verify_pow_wrapped),
             patch.object(TransactionVerifier, 'verify_number_of_inputs', verify_number_of_inputs_wrapped),
@@ -632,7 +648,7 @@ class VerificationTest(unittest.TestCase):
             patch.object(TransactionVerifier, 'verify_inputs', verify_inputs_wrapped),
             patch.object(TransactionVerifier, 'verify_script', verify_script_wrapped),
             patch.object(VertexVerifier, 'verify_parents', verify_parents_wrapped),
-            patch.object(TransactionVerifier, 'verify_sum', verify_sum_wrapped),
+            patch.object(TransactionVerifier, 'verify_transparent_balance', verify_transparent_balance_wrapped),
             patch.object(TransactionVerifier, 'verify_reward_locked', verify_reward_locked_wrapped),
             patch.object(TransactionVerifier, 'verify_version', verify_tx_version_wrapped),
         ):
@@ -640,6 +656,7 @@ class VerificationTest(unittest.TestCase):
 
         # Vertex methods
         verify_outputs_wrapped.assert_called_once()
+        verify_signal_bits_wrapped.assert_called_once()
         verify_headers_wrapped.assert_called_once()
 
         # Transaction methods
@@ -652,7 +669,7 @@ class VerificationTest(unittest.TestCase):
         verify_inputs_wrapped.assert_called_once()
         verify_script_wrapped.assert_called_once()
         verify_parents_wrapped.assert_called_once()
-        verify_sum_wrapped.assert_called_once()
+        verify_transparent_balance_wrapped.assert_called_once()
         verify_reward_locked_wrapped.assert_called_once()
         verify_tx_version_wrapped.assert_called_once()
 
@@ -663,6 +680,7 @@ class VerificationTest(unittest.TestCase):
 
         verify_version_basic_wrapped = Mock(wraps=self.verifiers.vertex.verify_version_basic)
         verify_outputs_wrapped = Mock(wraps=self.verifiers.vertex.verify_outputs)
+        verify_signal_bits_wrapped = Mock(wraps=self.verifiers.vertex.verify_signal_bits)
 
         verify_parents_basic_wrapped = Mock(wraps=self.verifiers.tx.verify_parents_basic)
         verify_weight_wrapped = Mock(wraps=self.verifiers.tx.verify_weight)
@@ -675,6 +693,7 @@ class VerificationTest(unittest.TestCase):
         with (
             patch.object(VertexVerifier, 'verify_version_basic', verify_version_basic_wrapped),
             patch.object(VertexVerifier, 'verify_outputs', verify_outputs_wrapped),
+            patch.object(VertexVerifier, 'verify_signal_bits', verify_signal_bits_wrapped),
             patch.object(TransactionVerifier, 'verify_parents_basic', verify_parents_basic_wrapped),
             patch.object(TransactionVerifier, 'verify_weight', verify_weight_wrapped),
             patch.object(VertexVerifier, 'verify_pow', verify_pow_wrapped),
@@ -688,6 +707,7 @@ class VerificationTest(unittest.TestCase):
         # Vertex methods
         verify_version_basic_wrapped.assert_called_once()
         verify_outputs_wrapped.assert_called_once()
+        verify_signal_bits_wrapped.assert_called_once()
 
         # Transaction methods
         verify_parents_basic_wrapped.assert_called_once()
@@ -711,6 +731,7 @@ class VerificationTest(unittest.TestCase):
         verify_pow_wrapped2 = Mock(wraps=self.verifiers.vertex.verify_pow)
         verify_number_of_inputs_wrapped2 = Mock(wraps=self.verifiers.tx.verify_number_of_inputs)
         verify_outputs_wrapped2 = Mock(wraps=self.verifiers.vertex.verify_outputs)
+        verify_signal_bits_wrapped2 = Mock(wraps=self.verifiers.vertex.verify_signal_bits)
         verify_number_of_outputs_wrapped2 = Mock(wraps=self.verifiers.vertex.verify_number_of_outputs)
         verify_sigops_output_wrapped2 = Mock(wraps=self.verifiers.vertex.verify_sigops_output)
 
@@ -720,6 +741,7 @@ class VerificationTest(unittest.TestCase):
             patch.object(VertexVerifier, 'verify_pow', verify_pow_wrapped2),
             patch.object(TransactionVerifier, 'verify_number_of_inputs', verify_number_of_inputs_wrapped2),
             patch.object(VertexVerifier, 'verify_outputs', verify_outputs_wrapped2),
+            patch.object(VertexVerifier, 'verify_signal_bits', verify_signal_bits_wrapped2),
             patch.object(VertexVerifier, 'verify_number_of_outputs', verify_number_of_outputs_wrapped2),
             patch.object(VertexVerifier, 'verify_sigops_output', verify_sigops_output_wrapped2),
         ):
@@ -731,6 +753,7 @@ class VerificationTest(unittest.TestCase):
         verify_pow_wrapped2.assert_not_called()
         verify_number_of_inputs_wrapped2.assert_not_called()
         verify_outputs_wrapped2.assert_not_called()
+        verify_signal_bits_wrapped2.assert_not_called()
         verify_number_of_outputs_wrapped2.assert_not_called()
         verify_sigops_output_wrapped2.assert_not_called()
 
@@ -744,6 +767,7 @@ class VerificationTest(unittest.TestCase):
         verify_version_basic_wrapped = Mock(wraps=self.verifiers.vertex.verify_version_basic)
         verify_headers_wrapped = Mock(wraps=self.verifiers.vertex.verify_headers)
         verify_outputs_wrapped = Mock(wraps=self.verifiers.vertex.verify_outputs)
+        verify_signal_bits_wrapped = Mock(wraps=self.verifiers.vertex.verify_signal_bits)
 
         verify_parents_basic_wrapped = Mock(wraps=self.verifiers.tx.verify_parents_basic)
         verify_weight_wrapped = Mock(wraps=self.verifiers.tx.verify_weight)
@@ -756,7 +780,7 @@ class VerificationTest(unittest.TestCase):
         verify_inputs_wrapped = Mock(wraps=self.verifiers.tx.verify_inputs)
         verify_script_wrapped = Mock(wraps=self.verifiers.tx.verify_script)
         verify_parents_wrapped = Mock(wraps=self.verifiers.vertex.verify_parents)
-        verify_sum_wrapped = Mock(wraps=self.verifiers.tx.verify_sum)
+        verify_transparent_balance_wrapped = Mock(wraps=self.verifiers.tx.verify_transparent_balance)
         verify_reward_locked_wrapped = Mock(wraps=self.verifiers.tx.verify_reward_locked)
         verify_tx_version_wrapped = Mock(wraps=self.verifiers.tx.verify_version)
 
@@ -764,6 +788,7 @@ class VerificationTest(unittest.TestCase):
             patch.object(VertexVerifier, 'verify_version_basic', verify_version_basic_wrapped),
             patch.object(VertexVerifier, 'verify_headers', verify_headers_wrapped),
             patch.object(VertexVerifier, 'verify_outputs', verify_outputs_wrapped),
+            patch.object(VertexVerifier, 'verify_signal_bits', verify_signal_bits_wrapped),
             patch.object(TransactionVerifier, 'verify_parents_basic', verify_parents_basic_wrapped),
             patch.object(TransactionVerifier, 'verify_weight', verify_weight_wrapped),
             patch.object(VertexVerifier, 'verify_pow', verify_pow_wrapped),
@@ -775,7 +800,7 @@ class VerificationTest(unittest.TestCase):
             patch.object(TransactionVerifier, 'verify_inputs', verify_inputs_wrapped),
             patch.object(TransactionVerifier, 'verify_script', verify_script_wrapped),
             patch.object(VertexVerifier, 'verify_parents', verify_parents_wrapped),
-            patch.object(TransactionVerifier, 'verify_sum', verify_sum_wrapped),
+            patch.object(TransactionVerifier, 'verify_transparent_balance', verify_transparent_balance_wrapped),
             patch.object(TransactionVerifier, 'verify_reward_locked', verify_reward_locked_wrapped),
             patch.object(TransactionVerifier, 'verify_version', verify_tx_version_wrapped),
         ):
@@ -785,6 +810,7 @@ class VerificationTest(unittest.TestCase):
         verify_version_basic_wrapped.assert_called_once()
         verify_headers_wrapped.assert_called_once()
         assert verify_outputs_wrapped.call_count == 2
+        assert verify_signal_bits_wrapped.call_count == 2
 
         # Transaction methods
         verify_parents_basic_wrapped.assert_called_once()
@@ -798,7 +824,7 @@ class VerificationTest(unittest.TestCase):
         verify_inputs_wrapped.assert_called_once()
         verify_script_wrapped.assert_called_once()
         verify_parents_wrapped.assert_called_once()
-        verify_sum_wrapped.assert_called_once()
+        verify_transparent_balance_wrapped.assert_called_once()
         verify_reward_locked_wrapped.assert_called_once()
         verify_headers_wrapped.assert_called_once()
 
@@ -811,6 +837,7 @@ class VerificationTest(unittest.TestCase):
         verify_pow_wrapped2 = Mock(wraps=self.verifiers.vertex.verify_pow)
         verify_number_of_inputs_wrapped2 = Mock(wraps=self.verifiers.tx.verify_number_of_inputs)
         verify_outputs_wrapped2 = Mock(wraps=self.verifiers.vertex.verify_outputs)
+        verify_signal_bits_wrapped2 = Mock(wraps=self.verifiers.vertex.verify_signal_bits)
         verify_number_of_outputs_wrapped2 = Mock(wraps=self.verifiers.vertex.verify_number_of_outputs)
         verify_sigops_output_wrapped2 = Mock(wraps=self.verifiers.vertex.verify_sigops_output)
 
@@ -820,6 +847,7 @@ class VerificationTest(unittest.TestCase):
             patch.object(VertexVerifier, 'verify_pow', verify_pow_wrapped2),
             patch.object(TransactionVerifier, 'verify_number_of_inputs', verify_number_of_inputs_wrapped2),
             patch.object(VertexVerifier, 'verify_outputs', verify_outputs_wrapped2),
+            patch.object(VertexVerifier, 'verify_signal_bits', verify_signal_bits_wrapped2),
             patch.object(VertexVerifier, 'verify_number_of_outputs', verify_number_of_outputs_wrapped2),
             patch.object(VertexVerifier, 'verify_sigops_output', verify_sigops_output_wrapped2),
         ):
@@ -831,6 +859,7 @@ class VerificationTest(unittest.TestCase):
         verify_pow_wrapped2.assert_not_called()
         verify_number_of_inputs_wrapped2.assert_not_called()
         verify_outputs_wrapped2.assert_not_called()
+        verify_signal_bits_wrapped2.assert_not_called()
         verify_number_of_outputs_wrapped2.assert_not_called()
         verify_sigops_output_wrapped2.assert_not_called()
 
@@ -842,6 +871,7 @@ class VerificationTest(unittest.TestCase):
 
         verify_version_basic_wrapped = Mock(wraps=self.verifiers.vertex.verify_version_basic)
         verify_outputs_wrapped = Mock(wraps=self.verifiers.vertex.verify_outputs)
+        verify_signal_bits_wrapped = Mock(wraps=self.verifiers.vertex.verify_signal_bits)
 
         verify_parents_basic_wrapped = Mock(wraps=self.verifiers.tx.verify_parents_basic)
         verify_weight_wrapped = Mock(wraps=self.verifiers.tx.verify_weight)
@@ -854,6 +884,7 @@ class VerificationTest(unittest.TestCase):
         with (
             patch.object(VertexVerifier, 'verify_version_basic', verify_version_basic_wrapped),
             patch.object(VertexVerifier, 'verify_outputs', verify_outputs_wrapped),
+            patch.object(VertexVerifier, 'verify_signal_bits', verify_signal_bits_wrapped),
             patch.object(TransactionVerifier, 'verify_parents_basic', verify_parents_basic_wrapped),
             patch.object(TransactionVerifier, 'verify_weight', verify_weight_wrapped),
             patch.object(VertexVerifier, 'verify_pow', verify_pow_wrapped),
@@ -867,6 +898,7 @@ class VerificationTest(unittest.TestCase):
         # Vertex methods
         verify_version_basic_wrapped.assert_called_once()
         verify_outputs_wrapped.assert_called_once()
+        verify_signal_bits_wrapped.assert_called_once()
 
         # Transaction methods
         verify_parents_basic_wrapped.assert_called_once()
@@ -881,6 +913,7 @@ class VerificationTest(unittest.TestCase):
         tx = self._get_valid_token_creation_tx()
 
         verify_outputs_wrapped = Mock(wraps=self.verifiers.vertex.verify_outputs)
+        verify_signal_bits_wrapped = Mock(wraps=self.verifiers.vertex.verify_signal_bits)
 
         verify_pow_wrapped = Mock(wraps=self.verifiers.vertex.verify_pow)
         verify_number_of_inputs_wrapped = Mock(wraps=self.verifiers.tx.verify_number_of_inputs)
@@ -890,6 +923,7 @@ class VerificationTest(unittest.TestCase):
 
         with (
             patch.object(VertexVerifier, 'verify_outputs', verify_outputs_wrapped),
+            patch.object(VertexVerifier, 'verify_signal_bits', verify_signal_bits_wrapped),
             patch.object(VertexVerifier, 'verify_pow', verify_pow_wrapped),
             patch.object(TransactionVerifier, 'verify_number_of_inputs', verify_number_of_inputs_wrapped),
             patch.object(TransactionVerifier, 'verify_output_token_indexes', verify_output_token_indexes_wrapped),
@@ -900,6 +934,7 @@ class VerificationTest(unittest.TestCase):
 
         # Vertex methods
         verify_outputs_wrapped.assert_called_once()
+        verify_signal_bits_wrapped.assert_called_once()
 
         # Transaction methods
         verify_pow_wrapped.assert_called_once()
@@ -912,6 +947,7 @@ class VerificationTest(unittest.TestCase):
         tx = self._get_valid_token_creation_tx()
 
         verify_outputs_wrapped = Mock(wraps=self.verifiers.vertex.verify_outputs)
+        verify_signal_bits_wrapped = Mock(wraps=self.verifiers.vertex.verify_signal_bits)
         verify_headers_wrapped = Mock(wraps=self.verifiers.vertex.verify_headers)
 
         verify_pow_wrapped = Mock(wraps=self.verifiers.vertex.verify_pow)
@@ -923,7 +959,7 @@ class VerificationTest(unittest.TestCase):
         verify_inputs_wrapped = Mock(wraps=self.verifiers.tx.verify_inputs)
         verify_script_wrapped = Mock(wraps=self.verifiers.tx.verify_script)
         verify_parents_wrapped = Mock(wraps=self.verifiers.vertex.verify_parents)
-        verify_sum_wrapped = Mock(wraps=self.verifiers.tx.verify_sum)
+        verify_transparent_balance_wrapped = Mock(wraps=self.verifiers.tx.verify_transparent_balance)
         verify_reward_locked_wrapped = Mock(wraps=self.verifiers.tx.verify_reward_locked)
         verify_tx_version_wrapped = Mock(wraps=self.verifiers.tx.verify_version)
 
@@ -932,6 +968,7 @@ class VerificationTest(unittest.TestCase):
 
         with (
             patch.object(VertexVerifier, 'verify_outputs', verify_outputs_wrapped),
+            patch.object(VertexVerifier, 'verify_signal_bits', verify_signal_bits_wrapped),
             patch.object(VertexVerifier, 'verify_headers', verify_headers_wrapped),
             patch.object(VertexVerifier, 'verify_pow', verify_pow_wrapped),
             patch.object(TransactionVerifier, 'verify_number_of_inputs', verify_number_of_inputs_wrapped),
@@ -942,7 +979,7 @@ class VerificationTest(unittest.TestCase):
             patch.object(TransactionVerifier, 'verify_inputs', verify_inputs_wrapped),
             patch.object(TransactionVerifier, 'verify_script', verify_script_wrapped),
             patch.object(VertexVerifier, 'verify_parents', verify_parents_wrapped),
-            patch.object(TransactionVerifier, 'verify_sum', verify_sum_wrapped),
+            patch.object(TransactionVerifier, 'verify_transparent_balance', verify_transparent_balance_wrapped),
             patch.object(TransactionVerifier, 'verify_reward_locked', verify_reward_locked_wrapped),
             patch.object(TransactionVerifier, 'verify_version', verify_tx_version_wrapped),
             patch.object(TokenCreationTransactionVerifier, 'verify_token_info', verify_token_info_wrapped),
@@ -952,6 +989,7 @@ class VerificationTest(unittest.TestCase):
 
         # Vertex methods
         verify_outputs_wrapped.assert_called_once()
+        verify_signal_bits_wrapped.assert_called_once()
         verify_headers_wrapped.assert_called_once()
 
         # Transaction methods
@@ -964,7 +1002,7 @@ class VerificationTest(unittest.TestCase):
         verify_inputs_wrapped.assert_called_once()
         verify_script_wrapped.assert_called_once()
         verify_parents_wrapped.assert_called_once()
-        verify_sum_wrapped.assert_called_once()
+        verify_transparent_balance_wrapped.assert_called_once()
         verify_reward_locked_wrapped.assert_called_once()
         verify_tx_version_wrapped.assert_called_once()
 
@@ -978,6 +1016,7 @@ class VerificationTest(unittest.TestCase):
 
         verify_version_basic_wrapped = Mock(wraps=self.verifiers.vertex.verify_version_basic)
         verify_outputs_wrapped = Mock(wraps=self.verifiers.vertex.verify_outputs)
+        verify_signal_bits_wrapped = Mock(wraps=self.verifiers.vertex.verify_signal_bits)
 
         verify_parents_basic_wrapped = Mock(wraps=self.verifiers.tx.verify_parents_basic)
         verify_weight_wrapped = Mock(wraps=self.verifiers.tx.verify_weight)
@@ -990,6 +1029,7 @@ class VerificationTest(unittest.TestCase):
         with (
             patch.object(VertexVerifier, 'verify_version_basic', verify_version_basic_wrapped),
             patch.object(VertexVerifier, 'verify_outputs', verify_outputs_wrapped),
+            patch.object(VertexVerifier, 'verify_signal_bits', verify_signal_bits_wrapped),
             patch.object(TransactionVerifier, 'verify_parents_basic', verify_parents_basic_wrapped),
             patch.object(TransactionVerifier, 'verify_weight', verify_weight_wrapped),
             patch.object(VertexVerifier, 'verify_pow', verify_pow_wrapped),
@@ -1003,6 +1043,7 @@ class VerificationTest(unittest.TestCase):
         # Vertex methods
         verify_version_basic_wrapped.assert_called_once()
         verify_outputs_wrapped.assert_called_once()
+        verify_signal_bits_wrapped.assert_called_once()
 
         # Transaction methods
         verify_parents_basic_wrapped.assert_called_once()
@@ -1027,6 +1068,7 @@ class VerificationTest(unittest.TestCase):
         verify_pow_wrapped2 = Mock(wraps=self.verifiers.vertex.verify_pow)
         verify_number_of_inputs_wrapped2 = Mock(wraps=self.verifiers.tx.verify_number_of_inputs)
         verify_outputs_wrapped2 = Mock(wraps=self.verifiers.vertex.verify_outputs)
+        verify_signal_bits_wrapped2 = Mock(wraps=self.verifiers.vertex.verify_signal_bits)
         verify_number_of_outputs_wrapped2 = Mock(wraps=self.verifiers.vertex.verify_number_of_outputs)
         verify_sigops_output_wrapped2 = Mock(wraps=self.verifiers.vertex.verify_sigops_output)
 
@@ -1036,6 +1078,7 @@ class VerificationTest(unittest.TestCase):
             patch.object(VertexVerifier, 'verify_pow', verify_pow_wrapped2),
             patch.object(TransactionVerifier, 'verify_number_of_inputs', verify_number_of_inputs_wrapped2),
             patch.object(VertexVerifier, 'verify_outputs', verify_outputs_wrapped2),
+            patch.object(VertexVerifier, 'verify_signal_bits', verify_signal_bits_wrapped2),
             patch.object(VertexVerifier, 'verify_number_of_outputs', verify_number_of_outputs_wrapped2),
             patch.object(VertexVerifier, 'verify_sigops_output', verify_sigops_output_wrapped2),
         ):
@@ -1047,6 +1090,7 @@ class VerificationTest(unittest.TestCase):
         verify_pow_wrapped2.assert_not_called()
         verify_number_of_inputs_wrapped2.assert_not_called()
         verify_outputs_wrapped2.assert_not_called()
+        verify_signal_bits_wrapped2.assert_not_called()
         verify_number_of_outputs_wrapped2.assert_not_called()
         verify_sigops_output_wrapped2.assert_not_called()
 
@@ -1060,6 +1104,7 @@ class VerificationTest(unittest.TestCase):
         verify_version_basic_wrapped = Mock(wraps=self.verifiers.vertex.verify_version_basic)
         verify_headers_wrapped = Mock(wraps=self.verifiers.vertex.verify_headers)
         verify_outputs_wrapped = Mock(wraps=self.verifiers.vertex.verify_outputs)
+        verify_signal_bits_wrapped = Mock(wraps=self.verifiers.vertex.verify_signal_bits)
 
         verify_parents_basic_wrapped = Mock(wraps=self.verifiers.tx.verify_parents_basic)
         verify_weight_wrapped = Mock(wraps=self.verifiers.tx.verify_weight)
@@ -1072,7 +1117,7 @@ class VerificationTest(unittest.TestCase):
         verify_inputs_wrapped = Mock(wraps=self.verifiers.tx.verify_inputs)
         verify_script_wrapped = Mock(wraps=self.verifiers.tx.verify_script)
         verify_parents_wrapped = Mock(wraps=self.verifiers.vertex.verify_parents)
-        verify_sum_wrapped = Mock(wraps=self.verifiers.tx.verify_sum)
+        verify_transparent_balance_wrapped = Mock(wraps=self.verifiers.tx.verify_transparent_balance)
         verify_reward_locked_wrapped = Mock(wraps=self.verifiers.tx.verify_reward_locked)
         verify_tx_version_wrapped = Mock(wraps=self.verifiers.tx.verify_version)
 
@@ -1083,6 +1128,7 @@ class VerificationTest(unittest.TestCase):
             patch.object(VertexVerifier, 'verify_version_basic', verify_version_basic_wrapped),
             patch.object(VertexVerifier, 'verify_headers', verify_headers_wrapped),
             patch.object(VertexVerifier, 'verify_outputs', verify_outputs_wrapped),
+            patch.object(VertexVerifier, 'verify_signal_bits', verify_signal_bits_wrapped),
             patch.object(TransactionVerifier, 'verify_parents_basic', verify_parents_basic_wrapped),
             patch.object(TransactionVerifier, 'verify_weight', verify_weight_wrapped),
             patch.object(VertexVerifier, 'verify_pow', verify_pow_wrapped),
@@ -1094,7 +1140,7 @@ class VerificationTest(unittest.TestCase):
             patch.object(TransactionVerifier, 'verify_inputs', verify_inputs_wrapped),
             patch.object(TransactionVerifier, 'verify_script', verify_script_wrapped),
             patch.object(VertexVerifier, 'verify_parents', verify_parents_wrapped),
-            patch.object(TransactionVerifier, 'verify_sum', verify_sum_wrapped),
+            patch.object(TransactionVerifier, 'verify_transparent_balance', verify_transparent_balance_wrapped),
             patch.object(TransactionVerifier, 'verify_reward_locked', verify_reward_locked_wrapped),
             patch.object(TransactionVerifier, 'verify_version', verify_tx_version_wrapped),
             patch.object(TokenCreationTransactionVerifier, 'verify_token_info', verify_token_info_wrapped),
@@ -1106,6 +1152,7 @@ class VerificationTest(unittest.TestCase):
         verify_version_basic_wrapped.assert_called_once()
         verify_headers_wrapped.assert_called_once()
         assert verify_outputs_wrapped.call_count == 2
+        assert verify_signal_bits_wrapped.call_count == 2
 
         # Transaction methods
         verify_parents_basic_wrapped.assert_called_once()
@@ -1119,7 +1166,7 @@ class VerificationTest(unittest.TestCase):
         verify_inputs_wrapped.assert_called_once()
         verify_script_wrapped.assert_called_once()
         verify_parents_wrapped.assert_called_once()
-        verify_sum_wrapped.assert_called_once()
+        verify_transparent_balance_wrapped.assert_called_once()
         verify_reward_locked_wrapped.assert_called_once()
         verify_tx_version_wrapped.assert_called_once()
 

@@ -1,4 +1,8 @@
+# SPDX-FileCopyrightText: Hathor Labs
+# SPDX-License-Identifier: Apache-2.0
+
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 from cryptography.hazmat.primitives import hashes
@@ -10,8 +14,8 @@ from hathor.crypto.util import (
     get_address_from_public_key_bytes,
     get_public_key_bytes_compressed,
 )
+from hathor.feature_activation.utils import Features
 from hathor.nanocontracts.blueprint import Blueprint
-from hathor.nanocontracts.catalog import NCBlueprintCatalog
 from hathor.nanocontracts.context import Context
 from hathor.nanocontracts.exception import NCInvalidSignature
 from hathor.nanocontracts.method import Method
@@ -26,6 +30,7 @@ from hathor.nanocontracts.types import (
     view,
 )
 from hathor.nanocontracts.utils import sign_openssl, sign_openssl_multisig
+from hathor.serialization import Deserializer
 from hathor.transaction import Transaction, TxInput, TxOutput
 from hathor.transaction.exceptions import (
     EqualVerifyFailed,
@@ -38,9 +43,13 @@ from hathor.transaction.headers import NanoHeader
 from hathor.transaction.headers.nano_header import NanoHeaderAction
 from hathor.transaction.scripts import P2PKH, HathorScript, Opcode
 from hathor.transaction.validation_state import ValidationState
+from hathor.transaction.vertex_parser._headers import get_header_sighash_bytes
+from hathor.transaction.vertex_parser._nano_header import deserialize_nano_header
 from hathor.verification.nano_header_verifier import MAX_NC_SCRIPT_SIGOPS_COUNT, MAX_NC_SCRIPT_SIZE
+from hathor.verification.verification_params import VerificationParams
 from hathor.wallet import KeyPair
 from hathor_tests import unittest
+from hathor_tests.token_amount import UnsignedAmount
 
 STR_NC_TYPE = make_nc_type(str)
 INT_NC_TYPE = make_nc_type(int)
@@ -73,16 +82,15 @@ class NCNanoContractTestCase(unittest.TestCase):
         super().setUp()
 
         self.myblueprint_id = VertexId(b'x' * 32)
-        self.catalog = NCBlueprintCatalog({
-            self.myblueprint_id: MyBlueprint
-        })
         self.nc_seqnum = 0
 
         self.peer = self.create_peer('unittests')
-        self.peer.tx_storage.nc_catalog = self.catalog
+        self.peer.blueprint_service.register_blueprint(self.myblueprint_id, MyBlueprint)
 
         self.genesis = self.peer.tx_storage.get_all_genesis()
         self.genesis_txs = [tx for tx in self.genesis if not tx.is_block]
+
+        self.verification_params = VerificationParams.for_mempool(best_block=Mock(), features=Features.all_enabled())
 
     def _create_nc(
         self,
@@ -157,8 +165,16 @@ class NCNanoContractTestCase(unittest.TestCase):
     def test_serialization_skip_signature(self) -> None:
         nc = self._get_nc()
         nano_header = nc.get_nano_header()
-        sighash_bytes = nano_header.get_sighash_bytes()
-        deserialized, buf = NanoHeader.deserialize(Transaction(), sighash_bytes)
+        sighash_bytes = get_header_sighash_bytes(
+            nano_header,
+            token_amount_version=nano_header.tx.get_token_amount_version(),
+        )
+
+        tx = Transaction()
+        deserializer = Deserializer.build_bytes_deserializer(sighash_bytes)
+        data = deserialize_nano_header(deserializer, token_amount_version=tx.get_token_amount_version())
+        deserialized = NanoHeader.create_from_data(tx, data)
+        buf = bytes(deserializer.read_all())
 
         assert len(buf) == 0
         assert deserialized.nc_seqnum == nano_header.nc_seqnum
@@ -172,7 +188,7 @@ class NCNanoContractTestCase(unittest.TestCase):
     def test_verify_signature_success(self) -> None:
         nc = self._get_nc()
         nc.clear_sighash_cache()
-        self.peer.verification_service.verifiers.nano_header.verify_nc_signature(nc)
+        self.peer.verification_service.verifiers.nano_header.verify_nc_signature(nc, self.verification_params)
 
     def test_verify_signature_fails_nc_id(self) -> None:
         nc = self._get_nc()
@@ -180,7 +196,7 @@ class NCNanoContractTestCase(unittest.TestCase):
         nano_header.nc_id = b'a' * 32
         nc.clear_sighash_cache()
         with self.assertRaises(NCInvalidSignature):
-            self.peer.verification_service.verifiers.nano_header.verify_nc_signature(nc)
+            self.peer.verification_service.verifiers.nano_header.verify_nc_signature(nc, self.verification_params)
 
     def test_verify_signature_fails_nc_method(self) -> None:
         nc = self._get_nc()
@@ -188,7 +204,7 @@ class NCNanoContractTestCase(unittest.TestCase):
         nano_header.nc_method = 'other_nc_method'
         nc.clear_sighash_cache()
         with self.assertRaises(NCInvalidSignature):
-            self.peer.verification_service.verifiers.nano_header.verify_nc_signature(nc)
+            self.peer.verification_service.verifiers.nano_header.verify_nc_signature(nc, self.verification_params)
 
     def test_verify_signature_fails_nc_args_bytes(self) -> None:
         nc = self._get_nc()
@@ -196,7 +212,7 @@ class NCNanoContractTestCase(unittest.TestCase):
         nano_header.nc_args_bytes = b'other_nc_args_bytes'
         nc.clear_sighash_cache()
         with self.assertRaises(NCInvalidSignature):
-            self.peer.verification_service.verifiers.nano_header.verify_nc_signature(nc)
+            self.peer.verification_service.verifiers.nano_header.verify_nc_signature(nc, self.verification_params)
 
     def test_verify_signature_fails_invalid_nc_address(self) -> None:
         nc = self._get_nc()
@@ -204,7 +220,7 @@ class NCNanoContractTestCase(unittest.TestCase):
         nano_header.nc_address = b'invalid-address'
         nc.clear_sighash_cache()
         with pytest.raises(NCInvalidSignature, match=f'invalid address: {nano_header.nc_address.hex()}'):
-            self.peer.verification_service.verifiers.nano_header.verify_nc_signature(nc)
+            self.peer.verification_service.verifiers.nano_header.verify_nc_signature(nc, self.verification_params)
 
     def test_verify_signature_fails_invalid_nc_script(self) -> None:
         nc = self._get_nc()
@@ -212,7 +228,7 @@ class NCNanoContractTestCase(unittest.TestCase):
         nano_header.nc_script = b'invalid-script'
         nc.clear_sighash_cache()
         with pytest.raises(InvalidScriptError, match='Invalid Opcode'):
-            self.peer.verification_service.verifiers.nano_header.verify_nc_signature(nc)
+            self.peer.verification_service.verifiers.nano_header.verify_nc_signature(nc, self.verification_params)
 
     def test_verify_signature_fails_wrong_nc_address(self) -> None:
         key = KeyPair.create(b'xyz')
@@ -225,7 +241,7 @@ class NCNanoContractTestCase(unittest.TestCase):
         nano_header.nc_address = get_address_from_public_key_bytes(pubkey_bytes)
         nc.clear_sighash_cache()
         with pytest.raises(NCInvalidSignature) as e:
-            self.peer.verification_service.verifiers.nano_header.verify_nc_signature(nc)
+            self.peer.verification_service.verifiers.nano_header.verify_nc_signature(nc, self.verification_params)
         assert isinstance(e.value.__cause__, EqualVerifyFailed)
 
     def test_verify_signature_fails_wrong_pubkey(self) -> None:
@@ -244,7 +260,7 @@ class NCNanoContractTestCase(unittest.TestCase):
         nano_header.nc_script = P2PKH.create_input_data(public_key_bytes=pubkey_bytes, signature=signature)
 
         # First, it's passing with the key from above
-        self.peer.verification_service.verifiers.nano_header.verify_nc_signature(nc)
+        self.peer.verification_service.verifiers.nano_header.verify_nc_signature(nc, self.verification_params)
 
         # We change the script to use a new pubkey, but with the same signature
         key = KeyPair.create(b'wrong')
@@ -254,7 +270,7 @@ class NCNanoContractTestCase(unittest.TestCase):
         nano_header.nc_script = P2PKH.create_input_data(public_key_bytes=pubkey_bytes, signature=signature)
 
         with pytest.raises(NCInvalidSignature) as e:
-            self.peer.verification_service.verifiers.nano_header.verify_nc_signature(nc)
+            self.peer.verification_service.verifiers.nano_header.verify_nc_signature(nc, self.verification_params)
         assert isinstance(e.value.__cause__, EqualVerifyFailed)
 
     def test_verify_signature_fails_wrong_signature(self) -> None:
@@ -273,7 +289,7 @@ class NCNanoContractTestCase(unittest.TestCase):
         nano_header.nc_script = P2PKH.create_input_data(public_key_bytes=pubkey_bytes, signature=signature)
 
         # First, it's passing with the key from above
-        self.peer.verification_service.verifiers.nano_header.verify_nc_signature(nc)
+        self.peer.verification_service.verifiers.nano_header.verify_nc_signature(nc, self.verification_params)
 
         # We change the script to use a new signature, but with the same pubkey
         key = KeyPair.create(b'wrong')
@@ -282,7 +298,7 @@ class NCNanoContractTestCase(unittest.TestCase):
         nano_header.nc_script = P2PKH.create_input_data(public_key_bytes=pubkey_bytes, signature=signature)
 
         with pytest.raises(NCInvalidSignature) as e:
-            self.peer.verification_service.verifiers.nano_header.verify_nc_signature(nc)
+            self.peer.verification_service.verifiers.nano_header.verify_nc_signature(nc, self.verification_params)
         assert isinstance(e.value.__cause__, FinalStackInvalid)
         assert 'Stack left with False value' in e.value.__cause__.args[0]
 
@@ -292,7 +308,7 @@ class NCNanoContractTestCase(unittest.TestCase):
         nano_header.nc_script = b'\x00' * (MAX_NC_SCRIPT_SIZE + 1)
 
         with pytest.raises(NCInvalidSignature, match='nc_script larger than max: 1025 > 1024'):
-            self.peer.verification_service.verifiers.nano_header.verify_nc_signature(nc)
+            self.peer.verification_service.verifiers.nano_header.verify_nc_signature(nc, self.verification_params)
 
     def test_verify_signature_fails_nc_script_too_many_sigops(self) -> None:
         nc = self._get_nc()
@@ -305,7 +321,7 @@ class NCNanoContractTestCase(unittest.TestCase):
         nano_header.nc_script = script.data
 
         with pytest.raises(TooManySigOps, match='sigops count greater than max: 21 > 20'):
-            self.peer.verification_service.verifiers.nano_header.verify_nc_signature(nc)
+            self.peer.verification_service.verifiers.nano_header.verify_nc_signature(nc, self.verification_params)
 
     def test_verify_signature_multisig(self) -> None:
         nc = self._get_nc()
@@ -332,7 +348,7 @@ class NCNanoContractTestCase(unittest.TestCase):
             sign_privkeys=[keys[0][0]],
         )
         with pytest.raises(NCInvalidSignature) as e:
-            self.peer.verification_service.verifiers.nano_header.verify_nc_signature(nc)
+            self.peer.verification_service.verifiers.nano_header.verify_nc_signature(nc, self.verification_params)
         assert isinstance(e.value.__cause__, MissingStackItems)
         assert e.value.__cause__.args[0] == 'OP_CHECKMULTISIG: not enough signatures on the stack'
 
@@ -345,7 +361,7 @@ class NCNanoContractTestCase(unittest.TestCase):
             sign_privkeys=[KeyPair.create(b'invalid').get_private_key(b'invalid')],
         )
         with pytest.raises(NCInvalidSignature) as e:
-            self.peer.verification_service.verifiers.nano_header.verify_nc_signature(nc)
+            self.peer.verification_service.verifiers.nano_header.verify_nc_signature(nc, self.verification_params)
         assert isinstance(e.value.__cause__, FinalStackInvalid)
         assert 'Stack left with False value' in e.value.__cause__.args[0]
 
@@ -357,13 +373,13 @@ class NCNanoContractTestCase(unittest.TestCase):
             redeem_pubkey_bytes=redeem_pubkey_bytes,
             sign_privkeys=[x[0] for x in keys[:2]],
         )
-        self.peer.verification_service.verifiers.nano_header.verify_nc_signature(nc)
+        self.peer.verification_service.verifiers.nano_header.verify_nc_signature(nc, self.verification_params)
 
         # Test fails because the address was changed
         nc.clear_sighash_cache()
         nano_header.nc_address = decode_address(self.peer.wallet.get_unused_address())
         with pytest.raises(NCInvalidSignature) as e:
-            self.peer.verification_service.verifiers.nano_header.verify_nc_signature(nc)
+            self.peer.verification_service.verifiers.nano_header.verify_nc_signature(nc, self.verification_params)
         assert isinstance(e.value.__cause__, EqualVerifyFailed)
 
     def test_get_related_addresses(self) -> None:
@@ -401,9 +417,9 @@ class NCNanoContractTestCase(unittest.TestCase):
 
         # Incomplete transaction. It will be used as input of nc2.
         outputs = [
-            TxOutput(100, b'', 0),  # HTR
-            TxOutput(200, b'', 1),  # TOKEN A
-            TxOutput(300, b'', 2),  # TOKEN B
+            TxOutput(UnsignedAmount.from_v1(100), b'', 0),  # HTR
+            TxOutput(UnsignedAmount.from_v1(200), b'', 1),  # TOKEN A
+            TxOutput(UnsignedAmount.from_v1(300), b'', 2),  # TOKEN B
         ]
         tokens = [b'token-a', b'token-b']
         tx = Transaction(outputs=outputs, tokens=tokens)
@@ -420,9 +436,9 @@ class NCNanoContractTestCase(unittest.TestCase):
             TxInput(tx.hash, 2, b''),
         ]
         outputs = [
-            TxOutput(10, b'', 0),   # HTR
-            TxOutput(250, b'', 1),  # TOKEN A
-            TxOutput(300, b'', 2),  # TOKEN B
+            TxOutput(UnsignedAmount.from_v1(10), b'', 0),   # HTR
+            TxOutput(UnsignedAmount.from_v1(250), b'', 1),  # TOKEN A
+            TxOutput(UnsignedAmount.from_v1(300), b'', 2),  # TOKEN B
         ]
         nc2 = Transaction(
             weight=1,
@@ -443,12 +459,12 @@ class NCNanoContractTestCase(unittest.TestCase):
                 NanoHeaderAction(
                     type=NCActionType.WITHDRAWAL,
                     token_index=1,
-                    amount=50,
+                    amount=UnsignedAmount.from_v1(50),
                 ),
                 NanoHeaderAction(
                     type=NCActionType.DEPOSIT,
                     token_index=0,
-                    amount=90,
+                    amount=UnsignedAmount.from_v1(90),
                 ),
             ],
         ))

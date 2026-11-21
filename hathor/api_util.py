@@ -1,18 +1,8 @@
-# Copyright 2021 Hathor Labs
-#
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-#    http://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
+# SPDX-FileCopyrightText: Hathor Labs
+# SPDX-License-Identifier: Apache-2.0
 
 import re
+from enum import StrEnum, unique
 from typing import Any, Optional, TypeVar, Union, cast
 
 from twisted.web.http import Request
@@ -117,8 +107,25 @@ def validate_tx_hash(hash_hex: str, tx_storage: TransactionStorage) -> tuple[boo
     return success, message
 
 
+@unique
+class APIVersion(StrEnum):
+    V1A = 'v1a'
+    V2 = 'v2'
+
+
+# API versions a path is served under when its OpenAPI path carries no version prefix. Such paths
+# are exposed only under v1a.
+DEFAULT_API_VERSIONS: tuple[APIVersion, ...] = (APIVersion.V1A,)
+
+
 class Resource(TwistedResource):
+    __slots__ = ('api_version',)
+
     openapi: dict[str, Any] = {}
+
+    def __init__(self, api_version: APIVersion = APIVersion.V1A) -> None:
+        super().__init__()
+        self.api_version = api_version
 
 
 def get_args(request: Request) -> dict[bytes, list[bytes]]:

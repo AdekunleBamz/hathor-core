@@ -1,20 +1,26 @@
+# SPDX-FileCopyrightText: Hathor Labs
+# SPDX-License-Identifier: Apache-2.0
+
 import base64
 
 from twisted.internet.defer import inlineCallbacks
 
+from hathor.api_util import APIVersion
 from hathor.daa import TestMode
 from hathor.simulator.utils import add_new_blocks
 from hathor.transaction import Transaction
 from hathor.transaction.resources import CreateTxResource
 from hathor.transaction.scripts import P2PKH, create_base_script
 from hathor_tests.resources.base_resource import StubSite, _BaseResourceTest
+from hathor_tests.token_amount import UnsignedAmount
 from hathor_tests.utils import add_blocks_unlock_reward, add_new_tx
 
 
 class TransactionTest(_BaseResourceTest._ResourceTest):
     def setUp(self):
         super().setUp()
-        self.web = StubSite(CreateTxResource(self.manager))
+        # TODO(decimals): test v2
+        self.web = StubSite(CreateTxResource(self.manager, APIVersion.V1A))
         self.manager.wallet.unlock(b'MYPASS')
         self.spent_blocks = add_new_blocks(self.manager, 10)
         self.unspent_blocks = add_blocks_unlock_reward(self.manager)
@@ -112,7 +118,7 @@ class TransactionTest(_BaseResourceTest._ResourceTest):
         self.assertEqual(tx.inputs[0].index, 0)
         self.assertEqual(tx.inputs[0].data, b'')
         self.assertEqual(len(tx.outputs), 1)
-        self.assertEqual(tx.outputs[0].value, 6400)
+        self.assertEqual(tx.outputs[0].value, UnsignedAmount.from_v1(6400))
         self.assertEqual(tx.outputs[0].token_data, 0)
         self.assertEqual(tx.outputs[0].script, script)
 
@@ -149,7 +155,7 @@ class TransactionTest(_BaseResourceTest._ResourceTest):
         self.assertEqual(tx.inputs[0].index, 1)
         self.assertEqual(tx.inputs[0].data, b'')
         self.assertEqual(len(tx.outputs), 1)
-        self.assertEqual(tx.outputs[0].value, 100)
+        self.assertEqual(tx.outputs[0].value, UnsignedAmount.from_v1(100))
         self.assertEqual(tx.outputs[0].token_data, 0)
         self.assertEqual(tx.outputs[0].script, script)
 
@@ -187,13 +193,13 @@ class TransactionTest(_BaseResourceTest._ResourceTest):
         self.assertEqual(tx.inputs[0].index, 1)
         self.assertEqual(tx.inputs[0].data, b'')
         self.assertEqual(len(tx.outputs), 1)
-        self.assertEqual(tx.outputs[0].value, 100)
+        self.assertEqual(tx.outputs[0].value, UnsignedAmount.from_v1(100))
         self.assertEqual(tx.outputs[0].token_data, 0)
         self.assertEqual(tx.outputs[0].script, script)
 
     @inlineCallbacks
     def test_tx_propagate(self):
-        self.manager.daa.TEST_MODE = TestMode.DISABLED  # disable test_mode so the weight is not 1
+        self.manager.daa_factory.TEST_MODE = TestMode.DISABLED  # disable test_mode so the weight is not 1
         src_tx = self.unspent_tx
         output_address = 'HNXsVtRUmwDCtpcCJUrH4QiHo9kUKx199A'
         resp = (yield self.web.post('create_tx', {
@@ -231,7 +237,7 @@ class TransactionTest(_BaseResourceTest._ResourceTest):
 
     @inlineCallbacks
     def test_tx_propagate_multiple_inputs(self):
-        self.manager.daa.TEST_MODE = TestMode.DISABLED  # disable test_mode so the weight is not 1
+        self.manager.daa_factory.TEST_MODE = TestMode.DISABLED  # disable test_mode so the weight is not 1
         output_address = 'HNXsVtRUmwDCtpcCJUrH4QiHo9kUKx199A'
         resp = (yield self.web.post('create_tx', {
             'inputs': [
@@ -314,7 +320,7 @@ class TransactionTest(_BaseResourceTest._ResourceTest):
             ]
         })).json_value()
         self.assertEqual(resp, {
-            'error': 'HTR balance is different than expected. (amount=1, expected=0)'
+            'error': 'There\'s an invalid surplus of HTR. (amount=1, expected=0)'
         })
 
     @inlineCallbacks
@@ -334,7 +340,7 @@ class TransactionTest(_BaseResourceTest._ResourceTest):
             ]
         })).json_value()
         self.assertEqual(resp, {
-            'error': 'HTR balance is different than expected. (amount=-1, expected=0)'
+            'error': 'There\'s an invalid deficit of HTR. (amount=-1, expected=0)'
         })
 
     @inlineCallbacks

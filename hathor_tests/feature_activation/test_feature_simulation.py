@@ -1,16 +1,5 @@
-#  Copyright 2023 Hathor Labs
-#
-#  Licensed under the Apache License, Version 2.0 (the "License");
-#  you may not use this file except in compliance with the License.
-#  You may obtain a copy of the License at
-#
-#  http://www.apache.org/licenses/LICENSE-2.0
-#
-#  Unless required by applicable law or agreed to in writing, software
-#  distributed under the License is distributed on an "AS IS" BASIS,
-#  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-#  See the License for the specific language governing permissions and
-#  limitations under the License.
+# SPDX-FileCopyrightText: Hathor Labs
+# SPDX-License-Identifier: Apache-2.0
 
 from typing import Any
 from unittest.mock import Mock, patch
@@ -32,6 +21,7 @@ from hathor.transaction.exceptions import BlockMustSignalError
 from hathor.util import not_none
 from hathor_tests.resources.base_resource import StubSite
 from hathor_tests.simulation.base import SimulatorTestCase
+from hathor_tests.token_amount import UnsignedAmount
 
 
 class BaseFeatureSimulationTest(SimulatorTestCase):
@@ -77,7 +67,12 @@ class BaseFeatureSimulationTest(SimulatorTestCase):
             }
         )
 
-        settings = get_global_settings()._replace(FEATURE_ACTIVATION=feature_settings, REWARD_SPEND_MIN_BLOCKS=0)
+        settings = get_global_settings().model_copy(
+            update={
+                "FEATURE_ACTIVATION": feature_settings,
+                "REWARD_SPEND_MIN_BLOCKS": 0,
+            }
+        )
         self.simulator.settings = settings
         builder = self.get_simulator_builder().set_settings(settings)
         artifacts = self.simulator.create_artifacts(builder)
@@ -106,7 +101,7 @@ class BaseFeatureSimulationTest(SimulatorTestCase):
             # at the beginning, the feature is DEFINED:
             [*_, last_block] = add_new_blocks(manager, 10)
             self.simulator.run(60)
-            tx = gen_new_tx(manager, address, 6400*10)
+            tx = gen_new_tx(manager, address, UnsignedAmount.from_v1(6400*10))
             tx.weight = 25
             tx.update_hash()
             assert manager.propagate_tx(tx)
@@ -127,8 +122,9 @@ class BaseFeatureSimulationTest(SimulatorTestCase):
                     )
                 ]
             )
-            # so we calculate states all the way down to the first evaluation boundary (after genesis):
-            assert min(self._calculate_new_state_mock_block_height_calls(calculate_new_state_mock)) == 4
+            # and no states are calculated, as the feature's start_height has not been reached (before it, the state
+            # is always DEFINED):
+            assert self._calculate_new_state_mock_block_height_calls(calculate_new_state_mock) == []
             # no blocks are voided, so we only use the height index, and not get_ancestor_iteratively:
             assert get_ancestor_iteratively_mock.call_count == 0
             calculate_new_state_mock.reset_mock()
@@ -144,7 +140,7 @@ class BaseFeatureSimulationTest(SimulatorTestCase):
             # at block 19, the feature is DEFINED, just before becoming STARTED:
             [*_, last_block] = add_new_blocks(manager, 9)
             self.simulator.run(60)
-            tx = gen_new_tx(manager, address, 6400*19)
+            tx = gen_new_tx(manager, address, UnsignedAmount.from_v1(6400*19))
             tx.weight = 25
             tx.update_hash()
             assert manager.propagate_tx(tx)
@@ -165,8 +161,8 @@ class BaseFeatureSimulationTest(SimulatorTestCase):
                     )
                 ]
             )
-            # so we calculate states down to block 12, as block 8's state is saved:
-            assert min(self._calculate_new_state_mock_block_height_calls(calculate_new_state_mock)) == 12
+            # and still no states are calculated, as the feature's start_height has not been reached:
+            assert self._calculate_new_state_mock_block_height_calls(calculate_new_state_mock) == []
             assert get_ancestor_iteratively_mock.call_count == 0
             calculate_new_state_mock.reset_mock()
 
@@ -181,7 +177,7 @@ class BaseFeatureSimulationTest(SimulatorTestCase):
             # at block 20, the feature becomes STARTED:
             [*_, last_block] = add_new_blocks(manager, 1)
             self.simulator.run(60)
-            tx = gen_new_tx(manager, address, 6400*20)
+            tx = gen_new_tx(manager, address, UnsignedAmount.from_v1(6400*20))
             tx.weight = 25
             tx.update_hash()
             assert manager.propagate_tx(tx)
@@ -220,7 +216,7 @@ class BaseFeatureSimulationTest(SimulatorTestCase):
             # at block 55, the feature is STARTED, just before becoming MUST_SIGNAL:
             [*_, last_block] = add_new_blocks(manager, 34)
             self.simulator.run(60)
-            tx = gen_new_tx(manager, address, 6400*55)
+            tx = gen_new_tx(manager, address, UnsignedAmount.from_v1(6400*55))
             tx.weight = 30
             tx.update_hash()
             assert manager.propagate_tx(tx)
@@ -256,7 +252,7 @@ class BaseFeatureSimulationTest(SimulatorTestCase):
             # at block 56, the feature becomes MUST_SIGNAL:
             [*_, last_block] = add_new_blocks(manager, 1)
             self.simulator.run(60)
-            tx = gen_new_tx(manager, address, 6400*56)
+            tx = gen_new_tx(manager, address, UnsignedAmount.from_v1(6400*56))
             tx.weight = 30
             tx.update_hash()
             assert manager.propagate_tx(tx)
@@ -307,7 +303,7 @@ class BaseFeatureSimulationTest(SimulatorTestCase):
             # at block 59, the feature is MUST_SIGNAL, just before becoming LOCKED_IN:
             [*_, last_block] = add_new_blocks(manager, num_blocks=2, signal_bits=0b1)
             self.simulator.run(60)
-            tx = gen_new_tx(manager, address, 6400*59)
+            tx = gen_new_tx(manager, address, UnsignedAmount.from_v1(6400*59))
             tx.weight = 30
             tx.update_hash()
             assert manager.propagate_tx(tx)
@@ -344,7 +340,7 @@ class BaseFeatureSimulationTest(SimulatorTestCase):
             # at block 60, the feature becomes LOCKED_IN:
             [*_, last_block] = add_new_blocks(manager, 1)
             self.simulator.run(60)
-            tx = gen_new_tx(manager, address, 6400*60)
+            tx = gen_new_tx(manager, address, UnsignedAmount.from_v1(6400*60))
             tx.weight = 30
             tx.update_hash()
             assert manager.propagate_tx(tx)
@@ -383,7 +379,7 @@ class BaseFeatureSimulationTest(SimulatorTestCase):
             # at block 71, the feature is LOCKED_IN, just before becoming ACTIVE:
             [*_, last_block] = add_new_blocks(manager, 10)
             self.simulator.run(60)
-            tx = gen_new_tx(manager, address, 6400*71)
+            tx = gen_new_tx(manager, address, UnsignedAmount.from_v1(6400*71))
             tx.weight = 30
             tx.update_hash()
             assert manager.propagate_tx(tx)
@@ -419,7 +415,7 @@ class BaseFeatureSimulationTest(SimulatorTestCase):
             # at block 72, the feature becomes ACTIVE, forever:
             [*_, last_block] = add_new_blocks(manager, 1)
             self.simulator.run(60)
-            tx = gen_new_tx(manager, address, 6400*72)
+            tx = gen_new_tx(manager, address, UnsignedAmount.from_v1(6400*72))
             tx.weight = 30
             tx.update_hash()
             assert manager.propagate_tx(tx)
@@ -468,7 +464,7 @@ class BaseFeatureSimulationTest(SimulatorTestCase):
             }
         )
 
-        settings = get_global_settings()._replace(FEATURE_ACTIVATION=feature_settings)
+        settings = get_global_settings().model_copy(update={'FEATURE_ACTIVATION': feature_settings})
         builder = self.get_simulator_builder().set_settings(settings)
         artifacts = self.simulator.create_artifacts(builder)
         feature_service = artifacts.feature_service
@@ -701,7 +697,7 @@ class RocksDBStorageFeatureSimulationTest(BaseFeatureSimulationTest):
             }
         )
 
-        settings = get_global_settings()._replace(FEATURE_ACTIVATION=feature_settings)
+        settings = get_global_settings().model_copy(update={'FEATURE_ACTIVATION': feature_settings})
         rocksdb_dir = self.get_rocksdb_directory()
         builder1 = self.get_simulator_builder_from_dir(rocksdb_dir).set_settings(settings)
         artifacts1 = self.simulator.create_artifacts(builder1)
@@ -746,8 +742,8 @@ class RocksDBStorageFeatureSimulationTest(BaseFeatureSimulationTest):
                 ]
             )
             # feature states have to be calculated for all blocks in evaluation interval boundaries,
-            # down to the first one (after genesis), as this is the first run:
-            assert min(self._calculate_new_state_mock_block_height_calls(calculate_new_state_mock)) == 4
+            # down to the feature's start_height (before it, the state is always DEFINED), as this is the first run:
+            assert min(self._calculate_new_state_mock_block_height_calls(calculate_new_state_mock)) == 20
             # no blocks are voided, so we only use the height index:
             assert get_ancestor_iteratively_mock.call_count == 0
             assert artifacts1.tx_storage.get_vertices_count() == 67

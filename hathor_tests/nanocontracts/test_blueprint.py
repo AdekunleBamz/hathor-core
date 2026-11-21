@@ -1,10 +1,23 @@
+# SPDX-FileCopyrightText: Hathor Labs
+# SPDX-License-Identifier: Apache-2.0
+
 from hathor.nanocontracts.blueprint import Blueprint
 from hathor.nanocontracts.context import Context
 from hathor.nanocontracts.exception import BlueprintSyntaxError, NCFail, NCInsufficientFunds, NCViewMethodError
 from hathor.nanocontracts.nc_types import make_nc_type_for_arg_type as make_nc_type
 from hathor.nanocontracts.storage.contract_storage import Balance, BalanceKey
-from hathor.nanocontracts.types import Address, NCDepositAction, NCWithdrawalAction, TokenUid, public, view
+from hathor.nanocontracts.types import (
+    Address,
+    Amount,
+    NCDepositAction,
+    NCWithdrawalAction,
+    Timestamp,
+    TokenUid,
+    public,
+    view,
+)
 from hathor_tests.nanocontracts.blueprints.unittest import BlueprintTestCase
+from hathor_tests.token_amount import SignedAmount, UnsignedAmount
 
 STR_NC_TYPE = make_nc_type(str)
 BYTES_NC_TYPE = make_nc_type(bytes)
@@ -84,12 +97,35 @@ class MyBlueprint(Blueprint):
         return 1
 
 
+class NewTypeFieldsBlueprint(Blueprint):
+    y: Amount
+    t: Timestamp
+
+    @public
+    def initialize(self, ctx: Context, y: Amount, t: Timestamp) -> None:
+        self.y = y
+        self.t = t
+
+    @view
+    def get_y(self) -> Amount:
+        # Reading `self.y` must yield an `Amount` instance, not a plain `int`. This assert would fire if reading
+        # the field degraded it to the underlying base type.
+        assert isinstance(self.y, Amount)
+        return self.y
+
+    @view
+    def get_t(self) -> Timestamp:
+        assert isinstance(self.t, Timestamp)
+        return self.t
+
+
 class NCBlueprintTestCase(BlueprintTestCase):
     def setUp(self) -> None:
         super().setUp()
         self.simple_fields_id = self._register_blueprint_class(SimpleFields)
         self.container_fields_id = self._register_blueprint_class(ContainerFields)
         self.my_blueprint_id = self._register_blueprint_class(MyBlueprint)
+        self.new_type_fields_id = self._register_blueprint_class(NewTypeFieldsBlueprint)
 
         genesis = self.manager.tx_storage.get_all_genesis()
         self.tx = [t for t in genesis if t.is_transaction][0]
@@ -109,6 +145,20 @@ class NCBlueprintTestCase(BlueprintTestCase):
         self.assertEqual(storage.get_obj(b'b', BYTES_NC_TYPE), b)
         self.assertEqual(storage.get_obj(b'c', INT_NC_TYPE), c)
         self.assertEqual(storage.get_obj(b'd', BOOL_NC_TYPE), d)
+
+    def test_new_type_field_getters_return_actual_types(self) -> None:
+        nc_id = self.new_type_fields_id
+        ctx = self.create_context()
+        self.runner.create_contract(nc_id, self.new_type_fields_id, ctx, Amount(100), Timestamp(1234567890))
+
+        # the field getters must return instances of the declared classes, not plain ints
+        y = self.runner.call_view_method(nc_id, 'get_y')
+        self.assertIsInstance(y, Amount)
+        self.assertEqual(y, 100)
+
+        t = self.runner.call_view_method(nc_id, 'get_t')
+        self.assertIsInstance(t, Timestamp)
+        self.assertEqual(t, 1234567890)
 
     def test_container_fields(self) -> None:
         nc_id = self.container_fields_id
@@ -156,7 +206,10 @@ class NCBlueprintTestCase(BlueprintTestCase):
         self._create_my_blueprint_contract()
         nc_id = self.my_blueprint_id
         storage = self.runner.get_storage(nc_id)
-        self.assertEqual(Balance(value=0, can_mint=False, can_melt=False), storage.get_balance(MOCK_ADDRESS))
+        self.assertEqual(
+            Balance(value=SignedAmount(), can_mint=False, can_melt=False),
+            storage.get_balance(MOCK_ADDRESS),
+        )
 
     def test_nop(self) -> None:
         self._create_my_blueprint_contract()
@@ -189,7 +242,10 @@ class NCBlueprintTestCase(BlueprintTestCase):
             timestamp=0,
         )
         self.runner.call_public_method(nc_id, 'nop', ctx)
-        self.assertEqual(Balance(value=100, can_mint=False, can_melt=False), storage.get_balance(token_uid))
+        self.assertEqual(
+            Balance(value=UnsignedAmount.from_v1(100).to_signed(), can_mint=False, can_melt=False),
+            storage.get_balance(token_uid),
+        )
 
         ctx = self.create_context(
             [NCWithdrawalAction(token_uid=token_uid, amount=1)],
@@ -198,7 +254,10 @@ class NCBlueprintTestCase(BlueprintTestCase):
             timestamp=0,
         )
         self.runner.call_public_method(nc_id, 'nop', ctx)
-        self.assertEqual(Balance(value=99, can_mint=False, can_melt=False), storage.get_balance(token_uid))
+        self.assertEqual(
+            Balance(value=UnsignedAmount.from_v1(99).to_signed(), can_mint=False, can_melt=False),
+            storage.get_balance(token_uid),
+        )
 
         ctx = self.create_context(
             [NCWithdrawalAction(token_uid=token_uid, amount=50)],
@@ -207,7 +266,10 @@ class NCBlueprintTestCase(BlueprintTestCase):
             timestamp=0,
         )
         self.runner.call_public_method(nc_id, 'nop', ctx)
-        self.assertEqual(Balance(value=49, can_mint=False, can_melt=False), storage.get_balance(token_uid))
+        self.assertEqual(
+            Balance(value=UnsignedAmount.from_v1(49).to_signed(), can_mint=False, can_melt=False),
+            storage.get_balance(token_uid),
+        )
 
         ctx = self.create_context(
             [NCWithdrawalAction(token_uid=token_uid, amount=50)],
@@ -233,7 +295,10 @@ class NCBlueprintTestCase(BlueprintTestCase):
             timestamp=0,
         )
         self.runner.call_public_method(nc_id, 'nop', ctx)
-        self.assertEqual(Balance(value=100, can_mint=False, can_melt=False), storage.get_balance(token_uid))
+        self.assertEqual(
+            Balance(value=UnsignedAmount.from_v1(100).to_signed(), can_mint=False, can_melt=False),
+            storage.get_balance(token_uid),
+        )
 
         ctx = self.create_context(
             [NCWithdrawalAction(token_uid=wrong_token_uid, amount=1)],
@@ -243,7 +308,10 @@ class NCBlueprintTestCase(BlueprintTestCase):
         )
         with self.assertRaises(NCInsufficientFunds):
             self.runner.call_public_method(nc_id, 'nop', ctx)
-        self.assertEqual(Balance(value=100, can_mint=False, can_melt=False), storage.get_balance(token_uid))
+        self.assertEqual(
+            Balance(value=UnsignedAmount.from_v1(100).to_signed(), can_mint=False, can_melt=False),
+            storage.get_balance(token_uid),
+        )
 
     def test_invalid_field(self) -> None:
         with self.assertRaises(BlueprintSyntaxError):
@@ -267,7 +335,10 @@ class NCBlueprintTestCase(BlueprintTestCase):
             timestamp=0,
         )
         self.runner.call_public_method(nc_id, 'nop', ctx)
-        self.assertEqual(Balance(value=100, can_mint=False, can_melt=False), storage.get_balance(token_uid))
+        self.assertEqual(
+            Balance(value=UnsignedAmount.from_v1(100).to_signed(), can_mint=False, can_melt=False),
+            storage.get_balance(token_uid),
+        )
 
         token_uid2 = TokenUid(b'\0' + b'\1' * 31)
         ctx = self.create_context(
@@ -277,7 +348,10 @@ class NCBlueprintTestCase(BlueprintTestCase):
             timestamp=0,
         )
         self.runner.call_public_method(nc_id, 'nop', ctx)
-        self.assertEqual(Balance(value=200, can_mint=False, can_melt=False), storage.get_balance(token_uid2))
+        self.assertEqual(
+            Balance(value=UnsignedAmount.from_v1(200).to_signed(), can_mint=False, can_melt=False),
+            storage.get_balance(token_uid2),
+        )
 
         all_balances = storage.get_all_balances()
         key1 = BalanceKey(nc_id, token_uid)
@@ -286,7 +360,7 @@ class NCBlueprintTestCase(BlueprintTestCase):
         self.assertEqual(
             all_balances,
             {
-                key1: Balance(value=100, can_mint=False, can_melt=False),
-                key2: Balance(value=200, can_mint=False, can_melt=False),
+                key1: Balance(value=UnsignedAmount.from_v1(100).to_signed(), can_mint=False, can_melt=False),
+                key2: Balance(value=UnsignedAmount.from_v1(200).to_signed(), can_mint=False, can_melt=False),
             }
         )

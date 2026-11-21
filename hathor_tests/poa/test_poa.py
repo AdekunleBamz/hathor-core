@@ -1,16 +1,5 @@
-#  Copyright 2024 Hathor Labs
-#
-#  Licensed under the Apache License, Version 2.0 (the "License");
-#  you may not use this file except in compliance with the License.
-#  You may obtain a copy of the License at
-#
-#  http://www.apache.org/licenses/LICENSE-2.0
-#
-#  Unless required by applicable law or agreed to in writing, software
-#  distributed under the License is distributed on an "AS IS" BASIS,
-#  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-#  See the License for the specific language governing permissions and
-#  limitations under the License.
+# SPDX-FileCopyrightText: Hathor Labs
+# SPDX-License-Identifier: Apache-2.0
 
 from unittest.mock import Mock
 
@@ -18,7 +7,6 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric import ec
 from pydantic import ValidationError
 
-from hathor.conf.settings import HathorSettings
 from hathor.consensus import poa
 from hathor.consensus.consensus_settings import PoaSettings, PoaSignerSettings
 from hathor.consensus.poa.poa_signer import PoaSigner, PoaSignerFile
@@ -28,6 +16,7 @@ from hathor.transaction.exceptions import PoaValidationError
 from hathor.transaction.poa import PoaBlock
 from hathor.transaction.static_metadata import BlockStaticMetadata
 from hathor.verification.poa_block_verifier import PoaBlockVerifier
+from hathor_tests.token_amount import UnsignedAmount
 
 
 def test_get_hashed_poa_data() -> None:
@@ -86,7 +75,7 @@ def test_verify_poa() -> None:
         public_key = private_key.public_key()
         public_key_bytes = get_public_key_bytes_compressed(public_key)
         address = get_address_b58_from_public_key(public_key)
-        file = PoaSignerFile.parse_obj(dict(
+        file = PoaSignerFile.model_validate(dict(
             private_key_hex=private_key_bytes.hex(),
             public_key_hex=public_key_bytes.hex(),
             address=address
@@ -94,8 +83,8 @@ def test_verify_poa() -> None:
         return file.get_signer(), public_key_bytes
 
     poa_signer, public_key_bytes = get_signer()
-    settings = Mock(spec_set=HathorSettings)
-    settings.CONSENSUS_ALGORITHM = PoaSettings.construct(signers=())
+    settings = Mock()
+    settings.CONSENSUS_ALGORITHM = PoaSettings.model_construct(signers=())
     settings.AVG_TIME_BETWEEN_BLOCKS = 30
     block_verifier = PoaBlockVerifier(settings=settings)
     storage = Mock()
@@ -118,7 +107,7 @@ def test_verify_poa() -> None:
     )
 
     # Test no rewards
-    block.outputs = [TxOutput(123, b'')]
+    block.outputs = [TxOutput(UnsignedAmount.from_v1(123), b'')]
     with pytest.raises(PoaValidationError) as e:
         block_verifier.verify_poa(block)
     assert str(e.value) == 'blocks must not have rewards in a PoA network'
@@ -132,7 +121,7 @@ def test_verify_poa() -> None:
     block.timestamp = 153
 
     # Test no signers
-    settings.CONSENSUS_ALGORITHM = PoaSettings.construct(signers=())
+    settings.CONSENSUS_ALGORITHM = PoaSettings.model_construct(signers=())
     with pytest.raises(PoaValidationError) as e:
         block_verifier.verify_poa(block)
     assert str(e.value) == 'invalid PoA signature'
@@ -259,7 +248,7 @@ def test_verify_poa() -> None:
     ]
 )
 def test_get_signer_index_distance(n_signers: int, height: int, signer_index: int, expected: int) -> None:
-    settings = PoaSettings.construct(signers=tuple(PoaSignerSettings(public_key=b'') for _ in range(n_signers)))
+    settings = PoaSettings.model_construct(signers=tuple(PoaSignerSettings(public_key=b'') for _ in range(n_signers)))
 
     result = poa.get_signer_index_distance(settings=settings, signer_index=signer_index, height=height)
     assert result == expected
@@ -291,7 +280,7 @@ def test_get_signer_index_distance(n_signers: int, height: int, signer_index: in
     ]
 )
 def test_calculate_weight(n_signers: int, height: int, signer_index: int, expected: float) -> None:
-    settings = PoaSettings.construct(signers=tuple(PoaSignerSettings(public_key=b'') for _ in range(n_signers)))
+    settings = PoaSettings.model_construct(signers=tuple(PoaSignerSettings(public_key=b'') for _ in range(n_signers)))
     block = Mock()
     block.get_height = Mock(return_value=height)
 
@@ -364,8 +353,8 @@ def test_poa_signer_settings() -> None:
     # Test fails
     with pytest.raises(ValidationError) as e:
         _ = PoaSignerSettings(public_key=b'some_key', start_height=10, end_height=10)
-    assert 'end_height (10) must be greater than start_height (10)' in str(e.value)
+    assert 'Value error, end_height (10) must be greater than start_height (10)' in str(e.value)
 
     with pytest.raises(ValidationError) as e:
         _ = PoaSignerSettings(public_key=b'some_key', start_height=10, end_height=5)
-    assert 'end_height (5) must be greater than start_height (10)' in str(e.value)
+    assert 'Value error, end_height (5) must be greater than start_height (10)' in str(e.value)

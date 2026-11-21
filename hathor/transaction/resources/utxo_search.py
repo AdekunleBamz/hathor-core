@@ -1,21 +1,11 @@
-# Copyright 2021 Hathor Labs
-#
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-#    http://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
+# SPDX-FileCopyrightText: Hathor Labs
+# SPDX-License-Identifier: Apache-2.0
 
 from typing import TYPE_CHECKING
 
 from hathor._openapi.register import register_resource
 from hathor.api_util import (
+    APIVersion,
     Resource,
     get_arg_default,
     get_args,
@@ -43,8 +33,8 @@ class UtxoSearchResource(Resource):
     """
     isLeaf = True
 
-    def __init__(self, manager: 'HathorManager'):
-        # Important to have the manager so we can know the tx_storage
+    def __init__(self, manager: 'HathorManager', api_version: APIVersion) -> None:
+        super().__init__(api_version)
         self._settings = get_global_settings()
         self.manager = manager
 
@@ -62,7 +52,6 @@ class UtxoSearchResource(Resource):
 
         # setup
         tx_storage = self.manager.tx_storage
-        assert tx_storage.indexes is not None
         if tx_storage.indexes.utxo is None:
             request.setResponseCode(503)
             return json_dumpb({'success': False})
@@ -136,7 +125,7 @@ class UtxoSearchResource(Resource):
 
 
 UtxoSearchResource.openapi = {
-    '/utxo_search': {
+    '/v1a/utxo_search': {
         'x-visibility': 'public',
         'x-rate-limit': {
             'global': [
@@ -252,5 +241,124 @@ UtxoSearchResource.openapi = {
                 }
             }
         }
-    }
+    },
+    # TODO(decimals): /v2 currently mirrors /v1a. Give it its own request/response schema
+    # (decimal token amounts) once the v2 API shape is finalized.
+    '/v2/utxo_search': {
+        'x-visibility': 'public',
+        'x-rate-limit': {
+            'global': [
+                {
+                    'rate': '10r/s',
+                    'burst': 100,
+                    'delay': 50
+                }
+            ],
+            'per-ip': [
+                {
+                    'rate': '1r/s',
+                    'burst': 10,
+                    'delay': 3
+                }
+            ]
+        },
+        'get': {
+            'tags': ['utxo'],
+            'operationId': 'utxo_search',
+            'summary': 'Search UTXOs with given address/token/amount',
+            'description': (
+              'For a given token-uid, address and target-amount, get a list of UTXOs that are candidates to be inputs '
+              'for a total of target-value. The resulsts will try to include the first UTXO with value higher or '
+              'equal value as target-amount. No more than 256 entries will ever be returned by this API.'
+             ),
+            'parameters': [
+                {
+                    'name': 'token_uid',
+                    'in': 'query',
+                    'description': 'The UID of the token formatted as a HEX string, use "00" for HTR',
+                    'required': True,
+                    'schema': {
+                        'type': 'string'
+                    }
+                },
+                {
+                    'name': 'target_amount',
+                    'in': 'query',
+                    'description': 'The target amount that the UTXOs should sum-up to, 1 means 0.01 HTR',
+                    'required': True,
+                    'schema': {
+                        'type': 'int'
+                    }
+                },
+                {
+                    'name': 'address',
+                    'in': 'query',
+                    'description': 'The address that all UTXOs have',
+                    'required': True,
+                    'schema': {
+                        'type': 'str'
+                    }
+                },
+                {
+                    'name': 'target_timestamp',
+                    'in': 'query',
+                    'description': (
+                        'What timestamp to consider for timelocked outputs, by default uses the timestamp '
+                        'from the current best block'
+                    ),
+                    'required': False,
+                    'schema': {
+                        'type': 'int'
+                    }
+                },
+                {
+                    'name': 'target_height',
+                    'in': 'query',
+                    'description': (
+                        'What timestamp to consider for reward outputs (which are heightlocked), by default uses the '
+                        'height from the current best block'
+                    ),
+                    'required': False,
+                    'schema': {
+                        'type': 'int'
+                    }
+                },
+            ],
+            'responses': {
+                '200': {
+                    'description': 'Success',
+                    'content': {
+                        'application/json': {
+                            'examples': {
+                                'success': {
+                                    'summary': 'Success UTXO search',
+                                    'value': {
+                                        'success': True,
+                                        'utxos': [
+                                            {
+                                                'txid': (
+                                                    '339f47da87435842b0b1b528ecd9eac2495ce983b3e9c923a37e1befbe12c792'
+                                                ),
+                                                'index': 0,
+                                                'amount': 1_000_000_000,
+                                                'timelock': None,
+                                                'heightlock': 10,
+                                            },
+                                        ]
+                                    }
+                                },
+                                'error': {
+                                    'summary': 'Invalid parameter',
+                                    'value': {
+                                        'success': False,
+                                        'message': 'Failed to parse \'address\': foobar'
+                                    }
+                                },
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    },
 }

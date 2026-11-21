@@ -1,9 +1,6 @@
-"""
-Copyright (c) Hathor Labs and its affiliates.
+# SPDX-FileCopyrightText: Hathor Labs
+# SPDX-License-Identifier: Apache-2.0
 
-This source code is licensed under the MIT license found in the
-LICENSE file in the root directory of this source tree.
-"""
 import base64
 import datetime
 import hashlib
@@ -20,8 +17,6 @@ from hathorlib.exceptions import InvalidOutputValue, WeightError
 from hathorlib.scripts import P2PKH, DataScript, MultiSig, parse_address_script
 from hathorlib.utils import int_to_bytes, unpack, unpack_len
 from hathorlib.vertex_parser import VertexParser
-
-settings = HathorSettings()
 
 MAX_NONCE = 2**32
 
@@ -64,13 +59,13 @@ def aux_calc_weight(w1: float, w2: float, multiplier: int) -> float:
 
 
 class TxVersion(IntEnum):
-    """Versions are sequential for blocks and transactions"""
-
+    """ Indicate transaction type when serialized. """
     REGULAR_BLOCK = 0
     REGULAR_TRANSACTION = 1
     TOKEN_CREATION_TRANSACTION = 2
     MERGE_MINED_BLOCK = 3
-    NANO_CONTRACT = 4
+    # DEPRECATED_NANO_CONTRACT = 4
+    POA_BLOCK = 5
     ON_CHAIN_BLUEPRINT = 6
 
     @classmethod
@@ -80,25 +75,24 @@ class TxVersion(IntEnum):
 
         raise ValueError(f'Invalid version: {value}')
 
-    def get_cls(self) -> Type['BaseTransaction']:
-        from hathorlib import Block, TokenCreationTransaction, Transaction
-        from hathorlib.nanocontracts.nanocontract import DeprecatedNanoContract
-        from hathorlib.nanocontracts.on_chain_blueprint import OnChainBlueprint
 
-        cls_map: Dict[TxVersion, Type[BaseTransaction]] = {
-            TxVersion.REGULAR_BLOCK: Block,
-            TxVersion.REGULAR_TRANSACTION: Transaction,
-            TxVersion.TOKEN_CREATION_TRANSACTION: TokenCreationTransaction,
-            TxVersion.NANO_CONTRACT: DeprecatedNanoContract,
-            TxVersion.ON_CHAIN_BLUEPRINT: OnChainBlueprint,
-        }
+def get_cls_from_tx_version(tx_version: TxVersion) -> Type['BaseTransaction']:
+    from hathorlib import Block, TokenCreationTransaction, Transaction
+    from hathorlib.nanocontracts.on_chain_blueprint import OnChainBlueprint
 
-        cls = cls_map.get(self)
+    cls_map: Dict[TxVersion, Type[BaseTransaction]] = {
+        TxVersion.REGULAR_BLOCK: Block,
+        TxVersion.REGULAR_TRANSACTION: Transaction,
+        TxVersion.TOKEN_CREATION_TRANSACTION: TokenCreationTransaction,
+        TxVersion.ON_CHAIN_BLUEPRINT: OnChainBlueprint,
+    }
 
-        if cls is None:
-            raise ValueError('Invalid version.')
-        else:
-            return cls
+    cls = cls_map.get(tx_version)
+
+    if cls is None:
+        raise ValueError('Invalid version.')
+    else:
+        return cls
 
 
 class BaseTransaction(ABC):
@@ -214,7 +208,15 @@ class BaseTransaction(ABC):
 
     def get_maximum_number_of_headers(self) -> int:
         """Return the maximum number of headers for this vertex."""
-        return 2
+        return 3
+
+    def has_shielded_outputs(self) -> bool:
+        """Whether this vertex carries a shielded outputs header.
+
+        Always False on the base; overridden by `Transaction`. Defined here so callers
+        (e.g. `is_standard`) can check it directly without `hasattr`.
+        """
+        return False
 
     @classmethod
     @abstractmethod
@@ -446,11 +448,26 @@ class BaseTransaction(ABC):
         """Returns True if it's an NFT creation transaction"""
         return False
 
-    def is_standard(self, std_max_output_script_size: int = settings.PUSHTX_MAX_OUTPUT_SCRIPT_SIZE,
-                    only_standard_script_type: bool = True,
-                    max_number_of_data_script_outputs: int = settings.MAX_DATA_SCRIPT_OUTPUTS) -> bool:
+    def is_standard(
+        self,
+        std_max_output_script_size: Optional[int] = None,
+        only_standard_script_type: bool = True,
+        max_number_of_data_script_outputs: Optional[int] = None,
+    ) -> bool:
         """ Return True is the transaction is standard
         """
+        settings = HathorSettings()
+        std_max_output_script_size = (
+            settings.PUSHTX_MAX_OUTPUT_SCRIPT_SIZE
+            if std_max_output_script_size is None
+            else std_max_output_script_size
+        )
+        max_number_of_data_script_outputs = (
+            settings.MAX_DATA_SCRIPT_OUTPUTS
+            if max_number_of_data_script_outputs is None
+            else max_number_of_data_script_outputs
+        )
+
         # TODO in the future we should have a way to know which standard validation failed
         # we could have an array of errors from args that we append an error object
         # or a bool parameter "raise_on_non_standard", which will raise an error if it's non standard
@@ -480,6 +497,29 @@ class BaseTransaction(ABC):
                         continue
 
                 return False
+
+        # Check shielded output scripts (same rules as transparent)
+        if self.has_shielded_outputs():
+            for shielded_output in self.get_shielded_outputs_header().shielded_outputs:  # type: ignore[attr-defined]
+                script = shielded_output.script
+                # Same logic as TxOutput.is_standard_script
+                is_std = True
+                if len(script) > std_max_output_script_size:
+                    is_std = False
+                elif only_standard_script_type:
+                    parsed = parse_address_script(script)
+                    if parsed is None or not isinstance(parsed, TxOutput.STANDARD_SCRIPT_TYPES):
+                        is_std = False
+
+                if not is_std:
+                    # Check if data script (same as transparent)
+                    if len(script) <= std_max_output_script_size and DataScript.parse_script(script) is not None:
+                        if number_of_data_script_outputs == max_number_of_data_script_outputs:
+                            return False
+                        else:
+                            number_of_data_script_outputs += 1
+                            continue
+                    return False
 
         return True
 
@@ -659,8 +699,14 @@ class TxOutput:
             data['decoded'] = self.to_human_readable()
         return data
 
-    def is_script_size_valid(self, max_output_script_size: int = settings.PUSHTX_MAX_OUTPUT_SCRIPT_SIZE) -> bool:
+    def is_script_size_valid(self, max_output_script_size: Optional[int] = None) -> bool:
         """Return True if output script size is valid"""
+        settings = HathorSettings()
+        max_output_script_size = (
+            settings.PUSHTX_MAX_OUTPUT_SCRIPT_SIZE
+            if max_output_script_size is None
+            else max_output_script_size
+        )
         if len(self.script) > max_output_script_size:
             return False
 
@@ -670,9 +716,18 @@ class TxOutput:
         """Return True if output script is a DataScript"""
         return DataScript.parse_script(self.script) is not None
 
-    def is_standard_script(self, std_max_output_script_size: int = settings.PUSHTX_MAX_OUTPUT_SCRIPT_SIZE,
-                           only_standard_script_type: bool = True) -> bool:
+    def is_standard_script(
+        self,
+        std_max_output_script_size: Optional[int] = None,
+        only_standard_script_type: bool = True,
+    ) -> bool:
         """Return True if this output has a standard script."""
+        settings = HathorSettings()
+        std_max_output_script_size = (
+            settings.PUSHTX_MAX_OUTPUT_SCRIPT_SIZE
+            if std_max_output_script_size is None
+            else std_max_output_script_size
+        )
         # First check: script size limit
         if not self.is_script_size_valid(std_max_output_script_size):
             return False
@@ -702,7 +757,7 @@ def bytes_to_output_value(buf: bytes) -> Tuple[int, bytes]:
         raise InvalidOutputValue('Invalid byte struct for output') from e
     value = signed_value * value_sign
     assert value >= 0
-    if value < _MAX_OUTPUT_VALUE_32 and value_high_byte < 0:
+    if value <= _MAX_OUTPUT_VALUE_32 and value_high_byte < 0:
         raise ValueError('Value fits in 4 bytes but is using 8 bytes')
     return value, buf
 
@@ -719,12 +774,17 @@ def output_value_to_bytes(number: int) -> bytes:
 
 def tx_or_block_from_bytes(data: bytes) -> BaseTransaction:
     """ Creates the correct tx subclass from a sequence of bytes
+
+    Raise `StructError` when `data` is too short to hold the version field, or when the version
+    byte does not map to a supported vertex version.
     """
-    # version field takes up the second byte only
+    # version field takes up the second byte only, so `data` must be at least that long
+    if len(data) < 2:
+        raise StructError('Invalid bytes to create transaction subclass: too short.')
     version = data[1]
     try:
         tx_version = TxVersion(version)
-        cls = tx_version.get_cls()
+        cls = get_cls_from_tx_version(tx_version)
         return cls.create_from_struct(data)
     except ValueError:
         raise StructError('Invalid bytes to create transaction subclass.')
